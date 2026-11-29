@@ -25,8 +25,7 @@ export class InputController {
       if (e.code === 'KeyB') this.game.openBuildMenu?.();
       if (e.code === 'KeyR') this.game.rotateGhost();
       if (e.code === 'KeyF') this.game.commandAttackMove();
-      if (e.code === 'KeyE') this.game.toggleMapEditor();
-      if (e.code === 'Escape') { if (this.game.mapEditorEnabled) this.game.toggleMapEditor(false); else this.game.cancelBuild(); }
+      if (e.code === 'Escape') this.game.cancelBuild();
     });
     window.addEventListener('keyup', e => this.keys.delete(e.code));
   }
@@ -89,7 +88,7 @@ export class InputController {
   leftClick(shift) {
     if (this.game.ghost) { this.game.placeGhost(); return; }
     const hit = this.cast();
-    if (this.game.mapEditorEnabled) { if (hit?.point) this.game.applyMapTool(hit.point); return; }
+    
     if (!hit) { if (!shift) this.game.select([]); return; }
     if (hit.entity) {
       const entity = hit.entity;

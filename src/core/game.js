@@ -13,7 +13,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 export class Game {
   constructor(viewport, config = {}) {
     this.viewport = viewport;
-    this.config = { mapSize: 420, relief: 64, water: 34, seed: 1333, ...config };
+    this.config = { mapSize: 1024, relief: 64, water: 34, seed: 1333, ...config };
     this.playerFaction = this.config.playerFaction || 'england';
     this.enemyFaction = this.config.enemyFaction || 'france';
     const setup = createScene(viewport, this.config);
@@ -26,13 +26,13 @@ export class Game {
     this.resources = { food: 260, wood: 390, stone: 220, gold: 130 };
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
     this.cameraTarget = new THREE.Vector3(this.world.playerStart.x, 0, this.world.playerStart.z);
-    this.cameraYaw = 0; this.cameraPitch = .72; this.cameraDistance = Math.min(112, Math.max(78, this.mapSize * .31));
+    this.cameraYaw = 0; this.cameraPitch = .86; this.cameraDistance = Math.min(112, Math.max(78, this.mapSize * .31));
     this.paused = false; this.speed = 1; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
     this.day = 1; this.year = 1333; this.season = 'Весна'; this.gameOver = false; this.shiftHeld = false;
-    this.attackMovePending = false; this.mapEditorEnabled = false; this.mapBrush = 'raise'; this.mapBrushSize = 14; this.mapBrushStrength = 1.0;
+    this.attackMovePending = false;
     this.lastTime = performance.now();
     this.input = new InputController(this); this.hud = new HUD(this);
-    this.applyCamera(); this.bind(); this.bindMapEditor();
+    this.applyCamera(); this.bind();
     this.hud.renderCommands(); this.hud.updateMinimap();
     this.animate = this.animate.bind(this); requestAnimationFrame(this.animate);
     this.hud.toast('Игра началась.');
@@ -46,55 +46,6 @@ export class Game {
         this.updateGhostPointer({ x: ((e.clientX - rect.left) / rect.width) * 2 - 1, y: -((e.clientY - rect.top) / rect.height) * 2 + 1 });
       }
     });
-    document.getElementById('map-editor-button')?.addEventListener('click', () => this.toggleMapEditor());
-    document.getElementById('map-editor-close')?.addEventListener('click', () => this.toggleMapEditor(false));
-    document.getElementById('map-save-button')?.addEventListener('click', () => this.downloadMap());
-    document.querySelectorAll('[data-brush]').forEach(btn => btn.addEventListener('click', () => {
-      this.mapBrush = btn.dataset.brush;
-      document.querySelectorAll('[data-brush]').forEach(x => x.classList.toggle('active', x === btn));
-      this.hud.toast(`Инструмент карты: ${btn.textContent.trim()}`);
-    }));
-    document.getElementById('map-brush-size')?.addEventListener('input', e => { this.mapBrushSize = Number(e.target.value); document.getElementById('map-brush-size-value').textContent = `${this.mapBrushSize} м`; });
-    document.getElementById('map-brush-strength')?.addEventListener('input', e => { this.mapBrushStrength = Number(e.target.value) / 10; document.getElementById('map-brush-strength-value').textContent = this.mapBrushStrength.toFixed(1); });
-  }
-
-  bindMapEditor() {
-    // The editor uses the same 3D heightfield and pointer picking as the game; edits are stored in the exported map JSON.
-  }
-
-  toggleMapEditor(force) {
-    this.mapEditorEnabled = typeof force === 'boolean' ? force : !this.mapEditorEnabled;
-    document.getElementById('map-editor-panel')?.classList.toggle('hidden', !this.mapEditorEnabled);
-    document.getElementById('map-editor-button')?.classList.toggle('active', this.mapEditorEnabled);
-    this.hud.setStatus(this.mapEditorEnabled ? 'Редактор карты: выберите кисть и нажмите на местность.' : 'Игра продолжается.');
-    this.hud.toast(this.mapEditorEnabled ? 'Режим редактора карты включён.' : 'Редактор карты закрыт.');
-  }
-
-  applyMapTool(point) {
-    if (!this.mapEditorEnabled || !point) return;
-    const x = point.x, z = point.z;
-    if (this.mapBrush === 'raise' || this.mapBrush === 'lower') {
-      this.terrain.sculpt(x, z, this.mapBrush, this.mapBrushSize, this.mapBrushStrength);
-    } else if (this.mapBrush === 'water') {
-      if (!this.terrain.addWater(x, z, this.mapBrushSize * .72)) this.hud.toast('Достигнут лимит водоёмов на карте.');
-    } else if (this.mapBrush === 'erase-water') {
-      if (!this.terrain.removeWater(x, z)) this.hud.toast('Рядом нет водоёма для удаления.');
-    }
-    // Keep placed objects attached to the updated ground after sculpting.
-    for (const e of [...this.world.units, ...this.world.buildings]) e.mesh.position.y = this.terrain.getHeight(e.x, e.z);
-    for (const n of this.world.resources) n.mesh.position.y = this.terrain.getHeight(n.x, n.z);
-    this.fog?.refreshHeights?.();
-    this.updateHealthBars();
-  }
-
-  downloadMap() {
-    const data = this.terrain.exportData();
-    data.factions = { player: this.playerFaction, enemy: this.enemyFaction, opponents: [...this.world.opponentFactions] };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `heroism-map-${data.seed}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1200);
-    this.hud.toast('Файл карты сохранён. Его можно хранить в репозитории проекта.');
   }
 
   animate(now) {
@@ -107,6 +58,7 @@ export class Game {
       this.elapsed += scaled;
       this.syncCalendar();
       this.environment.update(scaled, this.elapsed, this.season, this.cameraTarget);
+      this.updateTorchLighting(scaled);
       this.updateUnits(scaled);
       this.updateProjectiles(scaled);
       this.world.updateEffects(scaled);
@@ -389,7 +341,7 @@ export class Game {
 
   updateTraining(dt) {
     for (const b of this.world.buildings) {
-      if (!b.complete || b.type !== 'barracks' || !b.queue.length) continue;
+      if (!b.complete || !['barracks','archery'].includes(b.type) || !b.queue.length) continue;
       const q = b.queue[0]; q.left -= dt;
       if (q.left <= 0) {
         const angle = Math.random() * Math.PI * 2;
@@ -415,9 +367,13 @@ export class Game {
       }
     }
     for (const b of this.world.buildings) {
-      if (!b.complete || b.type !== 'farm') continue;
-      if (b.faction === 'player') this.resources.food += 1.8;
-      else this.world.ai.stock.food += 1.2;
+      if (!b.complete) continue;
+      const sideStock = b.faction === 'player' ? this.resources : this.world.ai.stock;
+      if (b.type === 'farm') {
+        const millBonus = this.world.buildings.some(m => m.complete && m.faction === b.faction && m.type === 'mill' && Math.hypot(m.x-b.x,m.z-b.z)<75) ? 1.35 : 1;
+        sideStock.food += (b.faction === 'player' ? 1.8 : 1.2) * millBonus;
+      } else if (b.type === 'livestock') sideStock.food += b.faction === 'player' ? 1.25 : .9;
+      else if (b.type === 'market') sideStock.gold += b.faction === 'player' ? .12 : .08;
     }
     this.resources.food = Math.max(0, this.resources.food - this.population() * .035);
     if (this.resources.food === 0 && this.elapsed % 25 < 1) this.hud.toast('Запасы пищи на исходе — соберите ягоды или постройте ферму.');
@@ -538,11 +494,12 @@ export class Game {
       this.spend({ food: 35 }); const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
       this.world.createUnit('worker', town.x - 6 + Math.random() * 4, town.z + 5, 'player'); return;
     }
-    const b = this.selection.find(e => this.world.buildings.includes(e) && e.type === 'barracks' && e.faction === 'player'); if (!b) return;
+    const producerTypes = (type === 'archer' || type === 'crossbowman') ? ['archery','barracks'] : ['barracks'];
+    const b = this.selection.find(e => this.world.buildings.includes(e) && producerTypes.includes(e.type) && e.faction === 'player'); if (!b) { this.hud.toast('Выберите подходящее производственное здание.'); return; }
     const def = UNITS[type]; if (!def || !this.canAfford(def.cost)) { this.hud.toast('Недостаточно ресурсов для набора.'); return; }
     if (this.population() + this.populationInQueue() >= this.populationCap()) { this.hud.toast('Нет свободного места. Постройте дом.'); return; }
     if (!this.spend(def.cost)) return;
-    b.queue.push({ type, left: type === 'archer' ? 10 : 8 }); this.hud.toast(`${def.name}: приказ о наборе принят.`);
+    b.queue.push({ type, left: type === 'crossbowman' ? 14 : type === 'archer' ? 10 : 8 }); this.hud.toast(`${def.name}: приказ о наборе принят.`);
   }
 
   selectTown() {
@@ -552,7 +509,7 @@ export class Game {
   togglePause() { this.paused = !this.paused; this.hud.toast(this.paused ? 'Время остановлено.' : 'Время снова идёт.'); this.hud.updateResources(); }
   cycleSpeed() { this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 3 : 1; this.hud.updateResources(); }
   zoomCamera(delta) { this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + delta * .05, 28, Math.max(170, this.mapSize * .65)); this.applyCamera(); }
-  rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .38, 1.28); this.applyCamera(); }
+  rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .42, 1.48); this.applyCamera(); }
 
   panCamera(right, forward, dt) {
     const speed = 34 * dt * (this.cameraDistance / 80);
@@ -563,7 +520,7 @@ export class Game {
   }
 
   applyCamera() {
-    const edge = this.mapSize / 2 - 22;
+    const edge = Math.max(8, this.mapSize / 2 - 18 - Math.min(this.cameraDistance * .34, this.mapSize * .22));
     this.cameraTarget.x = THREE.MathUtils.clamp(this.cameraTarget.x, -edge, edge);
     this.cameraTarget.z = THREE.MathUtils.clamp(this.cameraTarget.z, -edge, edge);
     this.cameraTarget.y = this.terrain.getHeight(this.cameraTarget.x, this.cameraTarget.z);
@@ -577,6 +534,36 @@ export class Game {
     const overlay = document.createElement('div'); overlay.className = 'end-screen';
     overlay.innerHTML = `<div class="end-card"><div class="end-symbol">${victory ? '✦' : '⚑'}</div><h2>${victory ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}</h2><button type="button">Новая партия</button></div>`;
     this.viewport.appendChild(overlay); overlay.querySelector('button').addEventListener('click', () => window.location.reload());
+  }
+
+  updateTorchLighting(dt = 0) {
+    const hour = (this.startHour + (this.elapsed % 90) / 90 * 24) % 24;
+    const isNight = hour < 5.7 || hour > 19.1;
+    const candidates = [];
+    for (const entity of [...this.world.buildings, ...this.world.units]) {
+      const torches = entity.mesh?.userData?.torches || [];
+      for (const torch of torches) {
+        const position = new THREE.Vector3();
+        torch.getWorldPosition(position);
+        const distance = position.distanceTo(this.camera.position);
+        candidates.push({ torch, distance, isBuilding: this.world.buildings.includes(entity) });
+      }
+    }
+    candidates.sort((a,b) => (a.distance - (a.isBuilding ? 5 : 0)) - (b.distance - (b.isBuilding ? 5 : 0)));
+    let activeLights = 0;
+    for (const item of candidates) {
+      const near = item.distance < Math.max(115, this.cameraDistance * .95);
+      const visible = isNight && near;
+      item.torch.visible = visible;
+      const light = item.torch.userData.light;
+      const flame = item.torch.userData.flame;
+      if (light) {
+        light.visible = visible && activeLights < 22;
+        light.intensity = light.visible ? .85 + Math.sin(this.elapsed * 17 + item.distance) * .13 : 0;
+        if (light.visible) activeLights++;
+      }
+      if (flame) flame.scale.y = 1 + Math.sin(this.elapsed * 13 + item.distance) * .13;
+    }
   }
 
   updateHealthBars() {

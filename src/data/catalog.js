@@ -7,18 +7,71 @@ export const RESOURCES = {
 
 // Все числовые значения — тестовый баланс вертикального среза.
 export const BUILDINGS = {
-  town: { name: 'Центр поселения', icon: '🏰', hp: 1800, size: 6.2, cost: {}, buildTime: 0, color: 0x9b8060 },
-  house: { name: 'Дом', icon: '🏠', hp: 520, size: 3.8, cost: { wood: 55 }, buildTime: 10, housing: 5, color: 0x997b55 },
-  farm: { name: 'Ферма', icon: '🌾', hp: 470, size: 4.8, cost: { wood: 65 }, buildTime: 12, color: 0x9d8c58 },
-  barracks: { name: 'Казармы', icon: '⚔️', hp: 820, size: 5.0, cost: { wood: 105, stone: 35 }, buildTime: 18, color: 0x806b58 },
-  storehouse: { name: 'Склад', icon: '📦', hp: 610, size: 4.1, cost: { wood: 75 }, buildTime: 13, color: 0x8e7658 }
+  // Администрация и жильё
+  town: { name: 'Центр города', icon: '🏰', hp: 1800, size: 6.2, cost: {}, buildTime: 0, category: 'admin', color: 0x9b8060, description: 'Создаёт рабочих и управляет поселением.' },
+  house: { name: 'Жилой дом', icon: '🏠', hp: 520, size: 3.8, cost: { wood: 55 }, buildTime: 10, housing: 6, category: 'admin', color: 0x997b55, description: 'Увеличивает вместимость населения.' },
+  storehouse: { name: 'Склад', icon: '📦', hp: 610, size: 4.1, cost: { wood: 75 }, buildTime: 13, category: 'admin', color: 0x8e7658, description: 'Место хранения и распределения запасов.' },
+  market: { name: 'Базар', icon: '⚖️', hp: 580, size: 4.5, cost: { wood: 90, stone: 20 }, buildTime: 16, category: 'admin', color: 0x9b7650, description: 'Торговля и обмен ресурсов.' },
+  diplomacy: { name: 'Дом международных отношений', icon: '🕊️', hp: 650, size: 4.6, cost: { wood: 95, stone: 55, gold: 25 }, buildTime: 20, category: 'admin', color: 0x9b8b68, description: 'Открывает дипломатические действия.' },
+  pigeonPost: { name: 'Голубиная почта', icon: '🕊️', hp: 340, size: 2.8, cost: { wood: 45 }, buildTime: 9, category: 'admin', color: 0x9b8b68, description: 'Передача сообщений союзникам.' },
+
+  // Сельское хозяйство и производство
+  farm: { name: 'Полевое хозяйство', icon: '🌾', hp: 470, size: 4.8, cost: { wood: 65 }, buildTime: 12, category: 'economy', color: 0x9d8c58, description: 'Производит зерно и пищу.' },
+  livestock: { name: 'Животноводческая ферма', icon: '🐄', hp: 540, size: 5.2, cost: { wood: 80 }, buildTime: 14, category: 'economy', color: 0x9d8c58, description: 'Разведение скота и производство пищи.' },
+  mill: { name: 'Мельница', icon: '⚙️', hp: 560, size: 4.4, cost: { wood: 100 }, buildTime: 16, category: 'economy', color: 0xa18b5a, description: 'Повышает отдачу ближайших ферм.' },
+  slaughterhouse: { name: 'Бойня', icon: '🥩', hp: 580, size: 4.2, cost: { wood: 80, stone: 25 }, buildTime: 15, category: 'economy', color: 0x8c6b55, description: 'Переработка животноводческой продукции.' },
+  smithy: { name: 'Кузница', icon: '⚒️', hp: 720, size: 4.5, cost: { wood: 85, stone: 70, gold: 10 }, buildTime: 18, category: 'economy', color: 0x70635a, description: 'Оружие, броня и инструменты.' },
+  mine: { name: 'Шахта', icon: '⛏️', hp: 560, size: 3.9, cost: { wood: 70, stone: 35 }, buildTime: 14, category: 'economy', color: 0x746c60, description: 'Добыча полезных ископаемых на месторождении.' },
+  quarry: { name: 'Каменоломня', icon: '🪨', hp: 620, size: 4.4, cost: { wood: 60 }, buildTime: 13, category: 'economy', color: 0x77766d, description: 'Организует добычу камня.' },
+  sawmill: { name: 'Лесопилка', icon: '🪵', hp: 590, size: 4.4, cost: { wood: 70, stone: 15 }, buildTime: 14, category: 'economy', color: 0x8d6a49, description: 'Обработка древесины.' },
+  workshop: { name: 'Мастерская', icon: '🛠️', hp: 700, size: 4.8, cost: { wood: 100, stone: 45 }, buildTime: 18, category: 'economy', color: 0x806d59, description: 'Осадная техника и механизмы.' },
+
+  // Военные здания
+  barracks: { name: 'Казармы', icon: '⚔️', hp: 820, size: 5.0, cost: { wood: 105, stone: 35 }, buildTime: 18, category: 'military', color: 0x806b58, description: 'Набор пехоты.' },
+  archery: { name: 'Стрельбище', icon: '🏹', hp: 650, size: 4.6, cost: { wood: 95, stone: 20 }, buildTime: 16, category: 'military', color: 0x8c775b, description: 'Подготовка лучников и арбалетчиков.' },
+  stable: { name: 'Конюшня', icon: '🐎', hp: 700, size: 5.0, cost: { wood: 115, stone: 30 }, buildTime: 18, category: 'military', color: 0x8b684e, description: 'Содержание и разведение лошадей.' },
+  cavalry: { name: 'Кавалерийский двор', icon: '🐴', hp: 760, size: 5.2, cost: { wood: 120, stone: 50, gold: 15 }, buildTime: 20, category: 'military', color: 0x8b684e, description: 'Подготовка конных подразделений.' },
+  recruitment: { name: 'Вербовочный пункт', icon: '📯', hp: 430, size: 3.4, cost: { wood: 55 }, buildTime: 10, category: 'military', color: 0x987b5b, description: 'Формирование ополчения.' },
+  officerAcademy: { name: 'Офицерская академия', icon: '🎖️', hp: 720, size: 4.8, cost: { wood: 95, stone: 80, gold: 30 }, buildTime: 22, category: 'military', color: 0x766b5c, description: 'Подготовка офицеров из опытных солдат.' },
+  factionHall: { name: 'Уникальное здание армии', icon: '🛡️', hp: 850, size: 5.2, cost: { wood: 130, stone: 100, gold: 45 }, buildTime: 24, category: 'military', color: 0x82745a, description: 'Доступ к особым войскам фракции.' },
+
+  // Оборона
+  castle: { name: 'Замок', icon: '🏯', hp: 2600, size: 7.8, cost: { wood: 180, stone: 260, gold: 65 }, buildTime: 48, category: 'defense', color: 0x8c8270, description: 'Главное укрепление и гарнизон.' },
+  wall: { name: 'Сегмент стены', icon: '🧱', hp: 780, size: 2.1, cost: { stone: 28 }, buildTime: 7, category: 'defense', color: 0x89867a, description: 'Участок оборонительной линии.' },
+  gate: { name: 'Ворота', icon: '🚪', hp: 950, size: 3.2, cost: { wood: 70, stone: 35 }, buildTime: 12, category: 'defense', color: 0x806346, description: 'Проход в оборонительной стене.' },
+  tower: { name: 'Сторожевая башня', icon: '🗼', hp: 1150, size: 3.5, cost: { wood: 80, stone: 95 }, buildTime: 22, category: 'defense', color: 0x858174, description: 'Усиленное оборонительное сооружение.' },
+  camp: { name: 'Палатка / лагерь', icon: '⛺', hp: 360, size: 3.1, cost: { wood: 35 }, buildTime: 7, category: 'defense', color: 0x95815e, description: 'Полевой лагерь для войск.' },
+
+  // Наука, религия и медицина
+  institute: { name: 'Институт', icon: '📚', hp: 780, size: 4.8, cost: { wood: 90, stone: 80, gold: 25 }, buildTime: 24, category: 'civic', color: 0x88745d, description: 'Исследование технологий.' },
+  temple: { name: 'Храм / церковь', icon: '⛪', hp: 920, size: 5.2, cost: { wood: 80, stone: 120, gold: 25 }, buildTime: 28, category: 'civic', color: 0x9b8a71, description: 'Поддержка морали и религиозные службы.' },
+  infirmary: { name: 'Лазарет', icon: '✚', hp: 620, size: 4.3, cost: { wood: 75, stone: 35 }, buildTime: 17, category: 'civic', color: 0xa18c78, description: 'Лечение раненых и заболевших.' },
+  laboratory: { name: 'Лаборатория', icon: '⚗️', hp: 690, size: 4.5, cost: { wood: 100, stone: 70, gold: 35 }, buildTime: 23, category: 'civic', color: 0x7b8173, description: 'Специальные исследования и химия.' },
+
+  // Морские сооружения и инфраструктура
+  port: { name: 'Порт', icon: '⚓', hp: 900, size: 5.5, cost: { wood: 150, stone: 45 }, buildTime: 25, category: 'naval', color: 0x82684e, description: 'Морская логистика и стоянка кораблей.' },
+  shipyard: { name: 'Верфь', icon: '🚢', hp: 850, size: 5.4, cost: { wood: 170, stone: 55 }, buildTime: 26, category: 'naval', color: 0x82684e, description: 'Строительство и ремонт кораблей.' },
+  road: { name: 'Дорожный участок', icon: '🛤️', hp: 220, size: 1.6, cost: { wood: 4 }, buildTime: 2, category: 'infrastructure', color: 0x75644c, description: 'Упрощённый участок дороги.' }
+};
+
+export const BUILDING_CATEGORIES = {
+  admin: { name: 'Город', icon: '🏘️', types: ['town','house','storehouse','market','diplomacy','pigeonPost'] },
+  economy: { name: 'Экономика', icon: '🌾', types: ['farm','livestock','mill','slaughterhouse','smithy','mine','quarry','sawmill','workshop'] },
+  military: { name: 'Армия', icon: '⚔️', types: ['barracks','archery','stable','cavalry','recruitment','officerAcademy','factionHall'] },
+  defense: { name: 'Оборона', icon: '🏰', types: ['castle','wall','gate','tower','camp'] },
+  civic: { name: 'Наука и вера', icon: '📜', types: ['institute','temple','infirmary','laboratory'] },
+  naval: { name: 'Море', icon: '⚓', types: ['port','shipyard'] },
+  infrastructure: { name: 'Дороги', icon: '🛤️', types: ['road'] }
 };
 
 export const UNITS = {
   worker: { name: 'Рабочий', icon: '🧑‍🌾', hp: 75, speed: 4.4, damage: 4, range: 1.7, attackRate: 1.25, cost: {}, population: 1, color: 0xd0b07a, role: 'civilian' },
   swordsman: { name: 'Мечник', icon: '⚔️', hp: 155, speed: 3.8, damage: 25, range: 2.0, attackRate: .82, cost: { food: 45, gold: 15 }, population: 1, color: 0x8da7a4, role: 'melee' },
   spearman: { name: 'Копейщик', icon: '🛡️', hp: 142, speed: 3.7, damage: 22, range: 2.8, attackRate: 1.0, cost: { food: 35, wood: 10 }, population: 1, color: 0x88a0a0, role: 'melee' },
-  archer: { name: 'Лучник', icon: '🏹', hp: 105, speed: 3.75, damage: 19, range: 12, attackRate: 1.25, cost: { food: 40, wood: 20 }, population: 1, color: 0xb7a176, role: 'ranged' }
+  archer: { name: 'Лучник', icon: '🏹', hp: 105, speed: 3.75, damage: 19, range: 12, attackRate: 1.25, cost: { food: 40, wood: 20 }, population: 1, color: 0xb7a176, role: 'ranged' },
+  crossbowman: { name: 'Арбалетчик', icon: '🎯', hp: 118, speed: 3.35, damage: 31, range: 15, attackRate: 1.7, cost: { food: 50, wood: 18, gold: 8 }, population: 1, color: 0x9e8a65, role: 'ranged' },
+  heavyInfantry: { name: 'Тяжёлый пехотинец', icon: '🛡️', hp: 225, speed: 3.0, damage: 31, range: 2.0, attackRate: 1.05, cost: { food: 65, stone: 10, gold: 16 }, population: 1, color: 0x84918f, role: 'melee' },
+  shieldbearer: { name: 'Щитоносец', icon: '🛡️', hp: 190, speed: 3.2, damage: 14, range: 2.0, attackRate: 1.25, cost: { food: 55, wood: 12 }, population: 1, color: 0x84918f, role: 'defense' }
 };
 
 // Общие игровые классы доступны всем фракциям в прототипе. Названия и бонусы фракций сохранены из дизайн-библии.

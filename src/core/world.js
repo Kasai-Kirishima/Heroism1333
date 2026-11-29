@@ -104,7 +104,7 @@ export class World {
     const def = BUILDINGS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
     const color = FACTIONS[identity]?.color ?? (side === 'enemy' ? this.enemyColor : this.playerColor);
-    const mesh = makeBuilding(type, color);
+    const mesh = makeBuilding(type, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     mesh.rotation.y = 0;
     this.scene.add(mesh);
@@ -153,7 +153,7 @@ export class World {
     const def = UNITS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
     const color = FACTIONS[identity]?.color ?? (side === 'enemy' ? this.enemyColor : this.playerColor);
-    const mesh = makeUnit(type, side, color);
+    const mesh = makeUnit(type, side, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
     const spawn = this.findFreeSpawn(x, z, type === 'worker' ? .64 : .72);
     x = spawn.x; z = spawn.z;
     mesh.position.set(x, this.terrain.getHeight(x, z), z);

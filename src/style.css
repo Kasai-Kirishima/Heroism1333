@@ -5,3 +5,33 @@
 @media(max-width:680px){#game-shell{min-height:520px;grid-template-rows:60px minmax(0,1fr) 170px 23px}.topbar{gap:6px;padding:0 8px}.brand-lockup{width:auto;flex:1;gap:7px}.brand-mark{width:34px;height:34px;font-size:20px}.brand-name{font-size:12px}.brand-subtitle{font-size:7px}.resource-strip{flex:2;gap:3px;overflow-x:auto}.resource{min-width:48px;gap:4px;padding:5px}.resource-icon{font-size:13px}.resource-info strong{font-size:10px}.resource-info small{font-size:6px}.top-actions{gap:4px}.icon-button{width:29px;height:30px}.minimap-frame{top:auto;bottom:8px;right:8px;transform:scale(.65);transform-origin:bottom right}.location-ribbon{top:8px;left:9px;padding:7px 9px}.location-ribbon strong{font-size:13px}.stage-controls{left:9px;bottom:9px;gap:7px;flex-wrap:wrap;max-width:65%}.stage-controls span{font-size:8px}.command-deck{grid-template-columns:1fr;grid-template-rows:70px 1fr}.selection-panel{padding:7px 12px;border-right:0;border-bottom:1px solid var(--line)}.selection-emblem{width:40px;height:48px}.selected-portrait{width:40px;height:50px;font-size:20px}.selected-details h3{font-size:12px}.command-panel{padding:8px 10px}.command-heading{margin-bottom:6px}.command-buttons{gap:5px}.command-button{min-width:77px;height:68px}.command-button .cmd-icon{font-size:17px}.command-button .cmd-name{font-size:8px}.bottom-status{padding:0 8px;font-size:7px}.bottom-status span:last-child{display:none}.help-popover{right:8px;top:70px;width:min(290px,calc(100% - 16px))}}
 
 .end-screen{position:absolute;z-index:8;inset:0;display:grid;place-items:center;background:#071015b8;backdrop-filter:blur(6px)}.end-card{width:min(410px,calc(100% - 32px));padding:30px 28px 26px;text-align:center;background:linear-gradient(145deg,#203037,#111c21);border:1px solid #cfad70a6;box-shadow:0 18px 60px #000b}.end-symbol{font-size:38px;color:#d5b77c;margin:16px 0 4px}.end-card h2{font:700 27px Cinzel,serif;letter-spacing:3px;color:#ead9b3;margin:8px}.end-card p{font-size:11px;color:#aab6b0;line-height:1.8;margin:12px 0 23px}.end-card button{padding:11px 22px;border:1px solid #d3b579;background:#b18d55;color:#10191e;font:800 10px Manrope,sans-serif;letter-spacing:1px;text-transform:uppercase;cursor:pointer}.end-card button:hover{background:#dfc38e}
+
+/* Expanded, filterable building catalogue */
+.command-buttons.build-mode{display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;max-height:250px;padding-right:4px}
+.build-category-tabs{display:flex;gap:5px;overflow-x:auto;flex:0 0 auto;padding:1px 1px 7px}
+.build-category-tab{min-height:29px;flex:0 0 auto;padding:0 9px;border:1px solid #c5b28a2c;background:#ffffff08;color:#aeb9ae;display:flex;align-items:center;gap:5px;cursor:pointer;font:700 8px Manrope,Arial,sans-serif}
+.build-category-tab span{white-space:nowrap}.build-category-tab:hover,.build-category-tab.active{border-color:#c9a76a;background:#c9a76a20;color:#ecd8ae}
+.build-catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;padding:2px 1px 5px}
+.build-catalog-grid .command-button{min-width:0;width:100%;height:66px;padding:6px}
+.build-catalog-grid .command-button .cmd-icon{font-size:17px}.build-catalog-grid .command-button .cmd-name{font-size:8px;line-height:1.15;max-width:100%;white-space:normal}.build-catalog-grid .command-button .cmd-cost{font-size:7px}
+@media(max-width:680px){.command-buttons.build-mode{max-height:230px}.build-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.build-category-tab{font-size:7px;padding:0 7px}}
+
+.command-heading-actions{display:flex;align-items:center;gap:12px}
+.build-mode-toggle{min-height:30px;padding:0 13px;border:1px solid #c9a76a66;border-radius:3px;background:#c9a76a12;color:#e5d2a8;font:800 9px Manrope,Arial,sans-serif;letter-spacing:.5px;cursor:pointer}
+.build-mode-toggle:hover,.build-mode-toggle.active{background:#c9a76a2b;border-color:#d8b77b;color:#fff0ce}
+@media(max-width:680px){.command-heading-actions{gap:6px}.command-hint{display:none}.build-mode-toggle{min-height:27px;padding:0 9px}}
+
+/* Generated 2D interface assets */
+.topbar{background-image:linear-gradient(90deg,#162329f2,#1d2d32f0),url('../assets/textures/wood.png');background-size:auto,180px 180px}
+.command-deck{background-image:linear-gradient(180deg,#1a282eeb,#142127f2),url('../assets/textures/dark-stone.png');background-size:auto,160px 160px}
+.resource-icon{display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px}
+.resource-icon img{display:block;width:30px;height:30px;object-fit:contain;filter:drop-shadow(0 1px 2px #0007)}
+.cmd-icon{width:32px;height:32px;display:grid;place-items:center}
+.cmd-icon img{display:block;width:30px;height:30px;object-fit:contain;filter:drop-shadow(0 1px 2px #0008)}
+.selected-portrait img{display:block;max-width:48px;max-height:62px;object-fit:contain;filter:drop-shadow(0 2px 3px #0008)}
+.status-faction{display:flex;align-items:center;gap:7px;min-width:0}
+.status-faction>img{width:22px;height:27px;object-fit:contain;filter:drop-shadow(0 1px 2px #0009)}
+.selection-panel{background-image:url('../assets/ui/panel-dark.png'),linear-gradient(145deg,#1c2b31,#152126);background-size:100% 100%,cover;background-repeat:no-repeat;background-blend-mode:normal,normal;border-right:1px solid #c9a76a22}
+.minimap-frame{background-image:url('../assets/ui/minimap-frame.png'),linear-gradient(145deg,#111c20,#0c1519);background-size:100% 100%,cover;background-repeat:no-repeat;background-blend-mode:normal,normal;border:0;padding:15px 16px 18px;box-shadow:none}
+.minimap-title{margin:0 0 5px}
+.weather-icon{width:22px;height:22px;object-fit:contain;vertical-align:middle;filter:drop-shadow(0 1px 2px #0008);margin:0 3px 0 7px}

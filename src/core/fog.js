@@ -14,6 +14,13 @@ export class FogOfWar {
     this.update(true);
   }
 
+  coverHeight(x, z) {
+    const radius = this.cell * .52;
+    let top = this.terrain.getHeight(x, z);
+    for (const [dx,dz] of [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]]) top = Math.max(top, this.terrain.getHeight(x + dx*radius, z + dz*radius));
+    return top + 2.2;
+  }
+
   createMesh() {
     const r = this.resolution, vertices = r * r * 4;
     const positions = new Float32Array(vertices * 3);
@@ -26,14 +33,11 @@ export class FogOfWar {
         const x0 = -half + ix * cell, x1 = x0 + cell;
         const z0 = -half + iz * cell, z1 = z0 + cell;
         const corners = [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
-        const water = this.terrain.isWater((x0 + x1) / 2, (z0 + z1) / 2);
-        let waterLevel = -1.1;
-        const lake = this.terrain.waterBodies.find(w => ((x0 + x1) / 2 - w.x) ** 2 / (w.rx ** 2) + ((z0 + z1) / 2 - w.z) ** 2 / (w.rz ** 2) < 1);
-        if (lake) waterLevel = lake.level + .16;
         for (const [x,z] of corners) {
-          const y = water ? waterLevel : this.terrain.getHeight(x,z) + .42;
+          // Lift each shared fog vertex above nearby terrain so hilltops cannot peek through.
+          const y = this.coverHeight(x,z);
           positions[vi*3] = x; positions[vi*3+1] = y; positions[vi*3+2] = z;
-          colors[vi*4] = .015; colors[vi*4+1] = .02; colors[vi*4+2] = .025; colors[vi*4+3] = .94;
+          colors[vi*4] = .008; colors[vi*4+1] = .012; colors[vi*4+2] = .016; colors[vi*4+3] = 1;
           vi++;
         }
         const base = vi - 4;
@@ -100,7 +104,7 @@ export class FogOfWar {
     const colors = this.mesh.geometry.attributes.color;
     for (let i = 0; i < this.state.length; i++) {
       // Explored terrain remains fully visible; only never-visited cells stay covered.
-      const alpha = this.state[i] === 0 ? .97 : 0;
+      const alpha = this.state[i] === 0 ? 1 : 0;
       const start = i * 4 * 4;
       colors.array[start+3] = alpha;
       colors.array[start+7] = alpha;
@@ -157,13 +161,9 @@ export class FogOfWar {
       for (let ix = 0; ix < r; ix++) {
         const x0 = -half + ix * cell, x1 = x0 + cell;
         const z0 = -half + iz * cell, z1 = z0 + cell;
-        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-        const water = this.terrain.isWater(cx, cz);
-        const lake = this.terrain.waterBodies.find(w => ((cx - w.x) / w.rx) ** 2 + ((cz - w.z) / w.rz) ** 2 < 1);
-        const y = water ? (lake ? lake.level + .16 : -1.1) : null;
         const corners = [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
         const base = (iz * r + ix) * 4;
-        for (let k = 0; k < 4; k++) positions.array[(base + k) * 3 + 1] = y ?? (this.terrain.getHeight(corners[k][0], corners[k][1]) + .42);
+        for (let k = 0; k < 4; k++) positions.array[(base + k) * 3 + 1] = this.coverHeight(corners[k][0], corners[k][1]);
       }
     }
     positions.needsUpdate = true;

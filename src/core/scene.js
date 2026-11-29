@@ -12,9 +12,10 @@ export function createScene(viewport, config = {}) {
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+  const quality = config.clientSettings?.graphicsQuality || 'medium';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : quality === 'low' ? 1.0 : 1.35));
   renderer.setSize(viewport.clientWidth, viewport.clientHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = config.clientSettings?.shadows !== false && quality !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -26,7 +27,7 @@ export function createScene(viewport, config = {}) {
   const sun = new THREE.DirectionalLight(0xffe2b5, 2.2);
   sun.position.set(-55, 95, 42);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
   sun.shadow.camera.left = -Math.max(100, (config.mapSize || 420) * .44);
   sun.shadow.camera.right = Math.max(100, (config.mapSize || 420) * .44);
   sun.shadow.camera.top = Math.max(100, (config.mapSize || 420) * .44);

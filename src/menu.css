@@ -113,3 +113,47 @@
 .opponent-faction:has(input:disabled){cursor:default}
 .weather-separator{opacity:.45;padding:0 4px}
 #weather-label{color:#d5c69f}
+
+/* Dedicated full-screen map editor and client options */
+.start-menu-actions{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:9px}
+.start-menu-actions .start-play,.start-menu-actions .start-random{min-width:0;padding-left:12px;padding-right:12px}
+#game-options-panel .start-settings input[type=range]{width:100%;accent-color:#c8a264}
+#game-options-panel .random-opponents-toggle{margin:3px 0}
+.map-editor-screen{position:fixed;z-index:250;inset:0;display:flex;flex-direction:column;background:#10191d;color:#eee7d7;font-family:Manrope,Arial,sans-serif}
+.editor-topbar{height:62px;flex:0 0 62px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 18px;background:linear-gradient(90deg,#172428,#1b2a2e);border-bottom:1px solid #c8a66b66;box-shadow:0 5px 20px #0005}
+.editor-brand{display:flex;align-items:center;gap:10px;min-width:190px}
+.editor-sigil{width:36px;height:36px;display:grid;place-items:center;border:1px solid #c9a76a;color:#d9bf8a;font:600 23px Georgia,serif}
+.editor-brand strong,.editor-brand small{display:block}.editor-brand strong{font:700 12px Cinzel,Georgia,serif;letter-spacing:1.2px}.editor-brand small{margin-top:3px;color:#9ba79e;font-size:7px;letter-spacing:2px}
+.editor-top-actions{display:flex;align-items:center;gap:7px}
+.editor-action{height:34px;padding:0 12px;border:1px solid #b9a16c66;background:#ffffff0a;color:#e4d7bc;border-radius:3px;cursor:pointer;font:700 9px Manrope,Arial,sans-serif;letter-spacing:.5px}
+.editor-action:hover{border-color:#d4b779;background:#c9a76a18}.editor-action.editor-primary{background:#b28b51;color:#172125;border-color:#dfc48f}
+.editor-workspace{display:grid;grid-template-columns:minmax(0,1fr) 330px;flex:1;min-height:0}
+.editor-viewport{position:relative;min-width:0;min-height:0;background:#304238;overflow:hidden}.editor-viewport canvas{display:block;width:100%;height:100%;cursor:crosshair;outline:none}
+.editor-sidebar{overflow:auto;min-height:0;padding:13px;background:linear-gradient(180deg,#19282d,#111c20);border-left:1px solid #c8a66b44;scrollbar-color:#6e6653 #132025}
+.editor-section{padding:0 0 14px;margin-bottom:13px;border-bottom:1px solid #ffffff18}.editor-section h2{margin:0 0 10px;color:#e7d9bb;font:600 15px Cinzel,Georgia,serif}
+.editor-section label{display:flex;flex-direction:column;gap:5px;margin:8px 0;color:#b9c3b9;font-size:9px;font-weight:700;letter-spacing:.5px}
+.editor-section select,.editor-section input[type=number]{height:32px;padding:0 9px;border:1px solid #bba36a44;border-radius:3px;background:#0e191d;color:#e7dfce;font:10px Manrope,Arial,sans-serif;min-width:0;width:100%}
+.editor-section input[type=range]{width:100%;accent-color:#c8a264}.editor-section b{align-self:flex-end;color:#dfc38e;font-size:9px;margin-top:-17px}
+.editor-seed-row{display:flex;gap:6px}.editor-seed-row input{flex:1}.editor-seed-row button{width:38px;border:1px solid #c8a66b66;background:#c9a76a18;color:#e5d0a4;cursor:pointer}
+.editor-generate{width:100%;height:36px;margin-top:8px;background:linear-gradient(135deg,#d9bd84,#a9844b);border:1px solid #e2c88f;color:#172125;font:900 9px Manrope,Arial,sans-serif;letter-spacing:.8px;cursor:pointer}
+.editor-tool-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.editor-tool{min-height:36px;border:1px solid #c5b28a33;background:#ffffff08;color:#d8d5c9;cursor:pointer;font:700 9px Manrope,Arial,sans-serif}.editor-tool:hover,.editor-tool.active{border-color:#c9a76a;background:#c9a76a22;color:#f0d8a8}
+.editor-tool-state{padding:8px 10px;background:#ffffff08;color:#9ca9a0;font-size:9px}.editor-tool-state b{color:#e2c791}
+.editor-status{min-height:44px;padding:10px;background:#0d171b;border:1px solid #c8a66b2c;color:#c9d3c5;font-size:9px;line-height:1.5}
+.editor-controls{display:flex;flex-direction:column;gap:5px;margin-top:12px;color:#7e908b;font-size:8px;line-height:1.45}
+#game-shell{zoom:var(--ui-scale,1)}
+@media(max-width:850px){.editor-workspace{grid-template-columns:minmax(0,1fr) 280px}.editor-topbar{padding:0 10px}.editor-brand{min-width:145px}.editor-action{padding:0 8px;font-size:8px}}
+@media(max-width:620px){.editor-topbar{height:auto;min-height:58px;flex-wrap:wrap;padding:8px}.editor-top-actions{flex-wrap:wrap;justify-content:flex-end}.editor-workspace{grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(240px,42vh)}.editor-sidebar{border-left:0;border-top:1px solid #c8a66b44}.start-menu-actions{grid-template-columns:1fr}.start-menu-actions .start-play,.start-menu-actions .start-random{min-height:40px}}
+
+/* Generated 2D Heraldry and UI kit */
+.start-backdrop{background-image:radial-gradient(ellipse at 70% 30%,#64796a55,transparent 38%),linear-gradient(115deg,#0d171bde,#182626dc),url('../assets/textures/dark-stone.png');background-size:auto,auto,220px 220px}
+.start-card{background-image:linear-gradient(145deg,#202e30ed,#172326f5),url('../assets/textures/dark-stone.png');background-size:auto,180px 180px;background-blend-mode:normal,soft-light}
+.faction-emblem-preview{display:flex;align-items:center;gap:13px;padding:9px 12px;margin:2px 0 4px;border:1px solid #c9a76a55;background:linear-gradient(90deg,#0c171bbd,#17232799)}
+.faction-emblem-preview img{width:38px;height:58px;object-fit:contain;filter:drop-shadow(0 3px 3px #0008)}
+.faction-emblem-preview strong,.faction-emblem-preview span{display:block}
+.faction-emblem-preview strong{font:600 13px Cinzel,Georgia,serif;color:#ebdfc7}
+.faction-emblem-preview span{margin-top:4px;color:#8e9b94;font-size:8px;letter-spacing:1px;text-transform:uppercase}
+.opponent-faction{gap:7px!important}
+.opponent-flag{width:24px;height:30px;object-fit:contain;flex:0 0 auto;filter:drop-shadow(0 1px 2px #0009)}
+.opponent-faction>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-topbar{background-image:linear-gradient(90deg,#172428ee,#1b2a2eee),url('../assets/textures/wood.png');background-size:auto,180px 180px}
+.editor-sidebar{background-image:linear-gradient(180deg,#19282df0,#111c20f2),url('../assets/textures/dark-stone.png');background-size:auto,180px 180px}

@@ -28,9 +28,14 @@
           <h1>HEROISM <em>1333</em></h1>
           <div class="start-settings">
             <label>ВАША ФРАКЦИЯ<select id="faction-select"></select></label>
+            <div class="faction-emblem-preview"><img id="faction-flag-preview" src="./assets/flags/england.png" alt="Знамя фракции"><div><strong id="faction-name-preview">Англия</strong><span>Знамя выбранной фракции</span></div></div>
             <div class="start-faction-description" id="faction-description"></div>
           </div>
-          <div class="start-actions"><button id="open-party-settings" class="start-play">Настройки партии <span>→</span></button></div>
+          <div class="start-actions start-menu-actions">
+            <button id="open-party-settings" class="start-play">Новая партия <span>→</span></button>
+            <button id="open-map-editor" class="start-random">Редактор карт</button>
+            <button id="open-game-options" class="start-random">Настройки</button>
+          </div>
         </div>
 
         <div id="party-settings-panel" class="hidden">
@@ -45,9 +50,11 @@
               <label>ТИП МЕСТНОСТИ<select id="map-generator-select"><option value="continents">Материки</option><option value="island">Остров</option><option value="archipelago">Архипелаг</option><option value="mountains">Горы</option><option value="highlands">Нагорье</option><option value="plains">Равнины</option></select></label>
               <label>РАЗМЕР КАРТЫ<select id="map-size-select"><option value="512">512 × 512 · Средняя</option><option value="768">768 × 768 · Большая</option><option value="1024" selected>1024 × 1024 · Огромная</option><option value="1536">1536 × 1536 · Колоссальная</option><option value="2048">2048 × 2048 · Гигантская</option><option value="3072">3072 × 3072 · Огромный мир</option><option value="4096">4096 × 4096 · Максимальная</option></select></label>
             </div>
+            <label class="random-opponents-toggle"><input id="random-seed-check" type="checkbox" checked> Случайный сид карты</label>
             <label>СИД КАРТЫ<input id="map-seed-input" type="number" min="1" max="99999999" value="1333"></label>
             <div class="start-setting-row"><label>ВРЕМЯ НАЧАЛА<select id="start-time-select"><option value="6" selected>Утро · 06:00</option><option value="12">Полдень · 12:00</option><option value="18">Вечер · 18:00</option><option value="0">Ночь · 00:00</option><option value="random">Случайное время</option></select></label><label>ПОГОДА<select id="start-weather-select"><option value="random" selected>Динамическая</option><option value="clear">Ясно</option><option value="cloudy">Облачно</option><option value="rain">Дождь</option><option value="fog">Туман</option><option value="snow">Снег</option></select></label></div>
             <div class="party-slider-grid">
+              <label>КОЛИЧЕСТВО РЕК <span id="river-count-value">2</span><input id="river-count-slider" type="range" min="0" max="12" value="2"></label>
               <label>ПЕРЕПАДЫ ВЫСОТ <span id="elevation-value">58%</span><input id="elevation-slider" type="range" min="0" max="100" value="58"></label>
               <label>ИЗРЕЗАННОСТЬ РЕЛЬЕФА <span id="relief-value">64%</span><input id="relief-slider" type="range" min="0" max="100" value="64"></label>
               <label>КОЛИЧЕСТВО ОЗЁР <span id="lake-count-value">10</span><input id="lake-count-slider" type="range" min="0" max="60" value="10"></label>
@@ -61,11 +68,62 @@
           <div class="start-actions"><button id="start-game-button" class="start-play">Начать игру <span>→</span></button><button id="random-seed-button" class="start-random">Новая карта</button></div>
           <button id="back-to-factions" class="start-back-button">← Назад к выбору фракции</button>
         </div>
+        <div id="game-options-panel" class="hidden">
+          <div class="start-kicker">ПАРАМЕТРЫ КЛИЕНТА</div>
+          <h1>Настройки <em>игры</em></h1>
+          <div class="start-settings">
+            <label>КАЧЕСТВО ГРАФИКИ<select id="graphics-quality"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
+            <label class="random-opponents-toggle"><input id="graphics-shadows" type="checkbox" checked> Динамические тени</label>
+            <label>МАСШТАБ ИНТЕРФЕЙСА <span id="ui-scale-value">100%</span><input id="ui-scale" type="range" min="85" max="120" value="100"></label>
+            <label>ГРОМКОСТЬ ИНТЕРФЕЙСА <span id="ui-volume-value">70%</span><input id="ui-volume" type="range" min="0" max="100" value="70"></label>
+          </div>
+          <div class="start-actions"><button id="save-game-options" class="start-play">Сохранить</button></div>
+          <button id="back-from-options" class="start-back-button">← Назад в меню</button>
+        </div>
         <div id="start-error" class="start-error"></div>
       </section>
       <div class="start-footnote"><span>HEROISM 1333</span><span>ОДИНОЧНАЯ ПЕСОЧНИЦА</span></div>
     </div>
   </div>
+  <div id="map-editor-screen" class="map-editor-screen hidden">
+    <header class="editor-topbar">
+      <div class="editor-brand"><span class="editor-sigil">H</span><div><strong>HEROISM 1333</strong><small>РЕДАКТОР КАРТ</small></div></div>
+      <div class="editor-top-actions"><button id="editor-import" class="editor-action">Импорт JSON</button><input id="editor-file" type="file" accept="application/json,.json" hidden><button id="editor-export" class="editor-action">Экспорт JSON</button><button id="editor-use-map" class="editor-action editor-primary">Играть на карте</button><button id="editor-back" class="editor-action">В меню</button></div>
+    </header>
+    <main class="editor-workspace">
+      <div id="map-editor-viewport" class="editor-viewport"></div>
+      <aside class="editor-sidebar">
+        <section class="editor-section"><h2>Новая карта</h2>
+          <label>Тип местности<select id="editor-generator"><option value="continents">Материки</option><option value="island">Остров</option><option value="archipelago">Архипелаг</option><option value="mountains">Горы</option><option value="highlands">Нагорье</option><option value="plains">Равнины</option></select></label>
+          <label>Размер<select id="editor-size"><option value="512">512 × 512</option><option value="768">768 × 768</option><option value="1024" selected>1024 × 1024</option><option value="1536">1536 × 1536</option><option value="2048">2048 × 2048</option><option value="3072">3072 × 3072</option><option value="4096">4096 × 4096</option></select></label>
+          <label>Сид карты<div class="editor-seed-row"><input id="editor-seed" type="number" min="1" max="99999999" value="1333"><button id="editor-seed-random" type="button">↻</button></div></label>
+          <label>Озёра <input id="editor-lakes" type="range" min="0" max="60" value="10"></label>
+          <label>Размер озёр <input id="editor-lake-size" type="range" min="35" max="250" value="100"></label>
+          <label>Реки <input id="editor-rivers" type="range" min="0" max="12" value="2"></label>
+          <label>Перепады высот <input id="editor-elevation" type="range" min="0" max="100" value="58"></label>
+          <label>Изрезанность рельефа <input id="editor-relief" type="range" min="0" max="100" value="64"></label>
+          <button id="editor-new" class="editor-generate">Создать / пересоздать карту</button>
+        </section>
+        <section class="editor-section"><h2>Рельеф и вода</h2>
+          <div class="editor-tool-grid">
+            <button data-editor-tool="raise" class="editor-tool active">⛰ Поднять</button>
+            <button data-editor-tool="lower" class="editor-tool">⌄ Опустить</button>
+            <button data-editor-tool="smooth" class="editor-tool">≈ Сгладить</button>
+            <button data-editor-tool="flatten" class="editor-tool">▱ Ровная площадка</button>
+            <button data-editor-tool="lake" class="editor-tool">◉ Рисовать озеро / залив</button>
+            <button data-editor-tool="river" class="editor-tool">〰 Нарисовать реку</button>
+            <button data-editor-tool="erase-water" class="editor-tool">× Удалить воду</button>
+          </div>
+          <label>Размер кисти <b id="editor-brush-size-value">26 м</b><input id="editor-brush-size" type="range" min="5" max="100" value="26"></label>
+          <label>Сила кисти <b id="editor-brush-strength-value">1.4</b><input id="editor-brush-strength" type="range" min="2" max="30" value="14"></label>
+          <div class="editor-tool-state">Инструмент: <b id="editor-tool-state">Поднять</b></div>
+        </section>
+        <div id="editor-status" class="editor-status">Выберите параметры генерации карты.</div>
+        <div class="editor-controls"><span>ЛКМ — кисть рельефа · протяжка — озеро / река</span><span>ПКМ — вращать камеру</span><span>Колесо — масштаб · WASD — перемещение</span></div>
+      </aside>
+    </main>
+  </div>
+
   <div id="game-shell" class="game-shell-start-hidden">
     <header class="topbar">
       <div class="brand-lockup">
@@ -74,8 +132,7 @@
       </div>
       <div class="resource-strip" id="resource-strip" aria-label="Ресурсы"></div>
       <div class="top-actions">
-        <div class="season-chip"><span class="season-dot"></span><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
-        <button class="icon-button map-editor-trigger" id="map-editor-button" title="Редактор карты (E)">Карта</button>
+        <div class="season-chip"><span class="season-dot"></span><img id="weather-icon" class="weather-icon" src="./assets/icons/environment/sun.png" alt="Погода"><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
         <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button>
         <button class="icon-button" id="speed-button" title="Скорость игры">×1</button>
         <button class="icon-button" id="help-button" title="Управление">?</button>
@@ -86,23 +143,9 @@
       <div id="viewport" aria-label="Игровая карта"></div>
       <div class="map-vignette"></div>
       <div class="location-ribbon"><span class="ribbon-kicker">ЗЕМЛИ КОРОНЫ</span><strong>Долина Серых Холмов</strong><span class="ribbon-line"></span><span class="ribbon-coords" id="world-clock">ДЕНЬ 1 · 06:00</span></div>
-      <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span><span><kbd>E</kbd> Редактор</span></div>
+      <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span></div>
       <div class="minimap-frame"><div class="minimap-title">КАРТА МЕСТНОСТИ <span>◈</span></div><canvas id="minimap" width="180" height="140"></canvas></div>
-      <section id="map-editor-panel" class="map-editor-panel hidden">
-        <div class="map-editor-heading"><div><span class="eyebrow">ИНСТРУМЕНТЫ ЛАНДШАФТА</span><strong>Редактор карты</strong></div><button id="map-editor-close" class="close-button" aria-label="Закрыть">×</button></div>
-        <p>Щёлкай по карте, чтобы менять рельеф и создавать водоёмы. Изменения можно сохранить в JSON.</p>
-        <div class="map-brushes">
-          <button class="map-brush active" data-brush="raise">⛰ Поднять</button>
-          <button class="map-brush" data-brush="lower">⌄ Опустить</button>
-          <button class="map-brush" data-brush="water">≈ Вода</button>
-          <button class="map-brush" data-brush="erase-water">× Убрать воду</button>
-        </div>
-        <label class="map-slider-label">Размер кисти <strong id="map-brush-size-value">14 м</strong></label>
-        <input id="map-brush-size" type="range" min="5" max="32" step="1" value="14">
-        <label class="map-slider-label">Сила рельефа <strong id="map-brush-strength-value">1.0</strong></label>
-        <input id="map-brush-strength" type="range" min="2" max="24" step="1" value="10">
-        <button id="map-save-button" class="map-save-button">⇩ Сохранить карту в JSON</button>
-      </section>
+
       <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
       <section class="help-popover hidden" id="help-popover">
         <button class="close-button" id="close-help">×</button>
@@ -110,7 +153,6 @@
         <p><kbd>ЛКМ</kbd> выбрать юнита или здание. <kbd>Shift</kbd> — добавить к выбору.</p>
         <p><kbd>ПКМ</kbd> по земле — двигаться; по ресурсу — добывать; по врагу — атаковать.</p>
         <p><kbd>F</kbd> — атака-марш: отряд идёт к точке и сам атакует замеченных врагов.</p>
-        <p><kbd>E</kbd> — открыть редактор карты: поднятие/понижение земли, добавление и удаление воды.</p>
         <p><kbd>B</kbd> строительство, <kbd>R</kbd> повернуть здание, <kbd>Esc</kbd> отмена.</p>
         <p><kbd>WASD</kbd> перемещение камеры, колесо мыши — масштаб, правая кнопка мыши + движение — поворот камеры.</p>
         <p class="muted">Прототип: баланс и скорости тестовые. Сохранение между сессиями пока не включено.</p>
@@ -122,11 +164,11 @@
         <div class="selection-empty"><div class="selection-emblem">✥</div><div><strong>Ничего не выбрано</strong><span>Выберите жителя, отряд или здание</span></div></div>
       </section>
       <section class="command-panel">
-        <div class="command-heading"><div><span class="eyebrow">ПРИКАЗЫ И РАЗВИТИЕ</span><strong id="command-title">Поселение</strong></div><span class="command-hint">ВЫБЕРИТЕ ДЕЙСТВИЕ</span></div>
+        <div class="command-heading"><div><span class="eyebrow">ПРИКАЗЫ И РАЗВИТИЕ</span><strong id="command-title">Поселение</strong></div><div class="command-heading-actions"><button id="build-mode-toggle" class="build-mode-toggle" type="button">Строительство</button><span class="command-hint">ВЫБЕРИТЕ ДЕЙСТВИЕ</span></div></div>
         <div class="command-buttons" id="command-buttons"></div>
       </section>
     </footer>
-    <div class="bottom-status"><span><i class="status-light"></i><span id="player-faction-label">Ваша фракция</span></span><span id="status-message">Готово</span><span id="opponent-factions-label">Противники</span></div>
+    <div class="bottom-status"><span class="status-faction"><img id="player-faction-flag" src="./assets/flags/england.png" alt="Знамя"><i class="status-light"></i><span id="player-faction-label">Ваша фракция</span></span><span id="status-message">Готово</span><span id="opponent-factions-label">Противники</span></div>
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>
