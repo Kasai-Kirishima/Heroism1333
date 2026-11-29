@@ -100,10 +100,30 @@ export function makeBuilding(type, color = 0x9b8060, factionId = 'england', acce
     }
   };
   const cottage = (w=3.1,h=2.25,d=2.8) => {
-    box(w,h,d,0,h/2,0,body);
-    steepRoof(w*.72,d*.72,h+.8);
-    box(.58,1.35,.12,0,.68,d/2+.04,dark);
-    box(.16,.16,.08,.16,1.02,d/2+.11,trim);
+    box(w+.18,.22,d+.18,0,.12,0,stone);                 // raised stone foundation
+    box(w,h,d,0,h/2+.2,0,body);
+    // Timber framing gives houses a stronger silhouette at RTS camera distance.
+    for(const x of [-w*.46,w*.46])box(.16,h+.05,.18,x,h*.52+.2,d/2+.05,trim);
+    box(w+.08,.15,.18,0,h+.05,d/2+.05,trim);
+    box(.15,h+.04,.18,0,h*.52+.2,d/2+.05,trim);
+    steepRoof(w*.72,d*.72,h+1.0);
+    box(.62,1.48,.14,0,.86,d/2+.08,dark);
+    box(.17,.17,.09,.18,1.15,d/2+.16,trim);
+    for(const x of [-w*.29,w*.29]){
+      box(.55,.62,.12,x,1.35,d/2+.09,mat(0x344b50,.4));
+      box(.09,.7,.1,x,1.35,d/2+.17,trim);box(.64,.09,.1,x,1.35,d/2+.17,trim);
+      box(.07,.62,.08,x,1.35,d/2+.22,dark);
+    }
+    // Door frame, stone step and diagonal timber braces make the house readable from the RTS camera.
+    box(.78,.12,.48,0,.08,d/2+.3,stone);
+    box(.12,1.18,.08,-.23,.9,d/2+.2,trim);box(.12,1.18,.08,.23,.9,d/2+.2,trim);
+    const braceA=box(.10,.92,.09,-w*.38,1.38,d/2+.22,trim);braceA.rotation.z=-.42;
+    const braceB=box(.10,.92,.09,w*.38,1.38,d/2+.22,trim);braceB.rotation.z=.42;
+    const chimney=box(.42,1.25,.45,w*.31,h+.65,-d*.18,stone);chimney.castShadow=true;
+    box(.54,.12,.56,w*.31,h+1.3,-d*.18,trim);
+    // Eaves and ridge timber add a stronger roof silhouette from elevated views.
+    box(w+.34,.13,.22,0,h+.78,d*.44,trim);box(w+.34,.13,.22,0,h+.78,-d*.44,trim);
+    box(.12,.16,d*.95,0,h+.97,0,trim);
   };
 
   if (type === 'town') {
@@ -194,7 +214,7 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
   body.position.y=.9;body.castShadow=true;body.receiveShadow=true;g.add(body);
   const head=new THREE.Mesh(new THREE.SphereGeometry(.29,9,8),skin);head.position.y=1.65;head.castShadow=true;g.add(head);
   const arms=[];for(const side of [-1,1]){const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.48,3,6),type==='worker'?cloth:metal);arm.position.set(side*.38,1.02,0);arm.rotation.z=side*.16;arm.castShadow=true;g.add(arm);arms.push(arm);}
-  for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.57,.25),leather);leg.position.set(side*.16,.31,0);leg.castShadow=true;g.add(leg);}
+  const legs=[];for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.57,.25),leather);leg.position.set(side*.16,.31,0);leg.castShadow=true;g.add(leg);legs.push(leg);}
 
   if(type==='worker'){
     // Civilian silhouette: soft linen cap, apron, shoulder satchel and a real hoe/axe instead of a soldier's helmet.
@@ -205,6 +225,14 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
     const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.035,.05,1.2,6),leather);shaft.position.set(.55,1.0,.05);shaft.rotation.z=-.38;shaft.castShadow=true;g.add(shaft);
     const hoe=new THREE.Mesh(new THREE.BoxGeometry(.75,.13,.12),metal);hoe.position.set(.75,1.48,.05);hoe.rotation.z=-.38;g.add(hoe);
     const belt=new THREE.Mesh(new THREE.BoxGeometry(.72,.12,.44),leather);belt.position.y=.48;g.add(belt);
+  } else if(['lightCavalry','heavyCavalry','horseArcher'].includes(type)){
+    const horseBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.92,4,7),mat(0x6b4b35));horseBody.rotation.z=Math.PI/2;horseBody.position.set(0,.93,-.12);horseBody.castShadow=true;g.add(horseBody);
+    const horseHead=new THREE.Mesh(new THREE.CapsuleGeometry(.2,.42,3,6),mat(0x75543a));horseHead.position.set(.58,1.35,.26);horseHead.rotation.z=-.3;g.add(horseHead);
+    for(const x of [-.42,-.12,.28,.52]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.07,.095,.72,6),mat(0x543a2b));leg.position.set(x,.39,0);g.add(leg);}
+    const saddle=new THREE.Mesh(new THREE.BoxGeometry(.6,.16,.56),accent);saddle.position.set(-.06,1.43,-.04);g.add(saddle);
+    const rider=new THREE.Mesh(new THREE.CylinderGeometry(.29,.35,.82,8),cloth);rider.position.set(-.06,2.02,-.03);g.add(rider);
+    const helmet=new THREE.Mesh(new THREE.ConeGeometry(.29,.44,7),metal);helmet.position.set(-.06,2.66,-.03);g.add(helmet);
+    const lance=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,2.0,5),leather);lance.position.set(.48,2.2,.2);lance.rotation.z=-.18;g.add(lance);
   } else {
     // National helmet silhouettes keep the same class readable while distinguishing factions.
     if(style==='eastern'){
@@ -234,6 +262,8 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
   ring.rotation.x=-Math.PI/2;ring.position.y=.04;ring.visible=false;g.add(ring);g.userData.selectionRing=ring;
   // A small carried torch is switched on by the night-light system.
   addTorch(g, type==='worker'?.62:.55, 1.12, -.12, .43);
+  body.userData.baseY=body.position.y;
+  g.userData.animParts={arms,legs,body,head};
   return g;
 }
 
@@ -244,4 +274,33 @@ export function addHealthBar(scene, object, color = 0x7bb083) {
   fill.position.z=.006; group.add(back,fill); group.position.y=3.2; scene.add(group);
   group.userData.fill=fill; group.userData.object=object;
   return group;
+}
+
+
+export function makeAnimal(kind='cow') {
+  const g=new THREE.Group();
+  const colors={cow:0xd8d0bd,sheep:0xd8d5c8,pig:0xc98f82,chicken:0xe2d7b8,horse:0x76543a};
+  const coat=mat(colors[kind]??0xb9a27a,.98),dark=mat(0x4c3b31),skin=mat(kind==='pig'?0xdca69a:0x99775a),horn=mat(0xddd2ac);
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(kind==='chicken'?.22:.38,kind==='chicken'?.28:.78,3,6),coat);
+  body.rotation.z=Math.PI/2;body.position.set(0,kind==='chicken'?.45:.9,0);body.castShadow=true;g.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(kind==='chicken'?.18:.23,8,6),skin);
+  head.position.set(kind==='chicken'?.28:.52,kind==='chicken'?.62:1.18,.1);g.add(head);
+  const legs=[];const legCount=kind==='chicken'?2:4;
+  for(let i=0;i<legCount;i++){
+    const x=kind==='chicken'?0:(i<2?-.28:.3),z=kind==='chicken'?(i===0?-.12:.12):(i%2?-.2:.2);
+    const leg=new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,kind==='chicken'?.28:.62,5),dark);
+    leg.position.set(x,kind==='chicken'?.22:.34,z);g.add(leg);legs.push(leg);
+  }
+  if(kind==='cow'){
+    for(const x of [-.34,.34]){const patch=new THREE.Mesh(new THREE.SphereGeometry(.19,7,6),dark);patch.scale.set(.45,.8,.9);patch.position.set(x,.94,.28);g.add(patch);}
+    for(const z of [-.12,.22]){const h=new THREE.Mesh(new THREE.ConeGeometry(.07,.35,5),horn);h.position.set(.64,1.42,z);h.rotation.z=-.28;g.add(h);}
+  }else if(kind==='sheep'){
+    for(let i=0;i<7;i++){const puff=new THREE.Mesh(new THREE.SphereGeometry(.23,6,5),coat);const a=i*Math.PI*2/7;puff.position.set(Math.cos(a)*.32,1.03,Math.sin(a)*.3);g.add(puff);}
+  }else if(kind==='pig'){
+    const snout=new THREE.Mesh(new THREE.CylinderGeometry(.12,.13,.12,8),skin);snout.rotation.x=Math.PI/2;snout.position.set(.72,1.13,.1);g.add(snout);
+  }else if(kind==='chicken'){
+    const comb=new THREE.Mesh(new THREE.ConeGeometry(.07,.16,5),mat(0x9b3930));comb.position.set(.27,.82,.1);g.add(comb);
+  }
+  g.userData.animParts={legs,body,head};
+  return g;
 }

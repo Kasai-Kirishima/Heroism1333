@@ -65,13 +65,17 @@ export const BUILDING_CATEGORIES = {
 };
 
 export const UNITS = {
-  worker: { name: 'Рабочий', icon: '🧑‍🌾', hp: 75, speed: 4.4, damage: 4, range: 1.7, attackRate: 1.25, cost: {}, population: 1, color: 0xd0b07a, role: 'civilian' },
+  worker: { name: 'Рабочий', icon: '🧑‍🌾', hp: 75, speed: 4.4, damage: 4, range: 1.7, attackRate: 1.25, cost: { food: 35 }, trainTime: 8, population: 1, color: 0xd0b07a, role: 'civilian' },
   swordsman: { name: 'Мечник', icon: '⚔️', hp: 155, speed: 3.8, damage: 25, range: 2.0, attackRate: .82, cost: { food: 45, gold: 15 }, population: 1, color: 0x8da7a4, role: 'melee' },
   spearman: { name: 'Копейщик', icon: '🛡️', hp: 142, speed: 3.7, damage: 22, range: 2.8, attackRate: 1.0, cost: { food: 35, wood: 10 }, population: 1, color: 0x88a0a0, role: 'melee' },
   archer: { name: 'Лучник', icon: '🏹', hp: 105, speed: 3.75, damage: 19, range: 12, attackRate: 1.25, cost: { food: 40, wood: 20 }, population: 1, color: 0xb7a176, role: 'ranged' },
   crossbowman: { name: 'Арбалетчик', icon: '🎯', hp: 118, speed: 3.35, damage: 31, range: 15, attackRate: 1.7, cost: { food: 50, wood: 18, gold: 8 }, population: 1, color: 0x9e8a65, role: 'ranged' },
   heavyInfantry: { name: 'Тяжёлый пехотинец', icon: '🛡️', hp: 225, speed: 3.0, damage: 31, range: 2.0, attackRate: 1.05, cost: { food: 65, stone: 10, gold: 16 }, population: 1, color: 0x84918f, role: 'melee' },
-  shieldbearer: { name: 'Щитоносец', icon: '🛡️', hp: 190, speed: 3.2, damage: 14, range: 2.0, attackRate: 1.25, cost: { food: 55, wood: 12 }, population: 1, color: 0x84918f, role: 'defense' }
+  shieldbearer: { name: 'Щитоносец', icon: '🛡️', hp: 190, speed: 3.2, damage: 14, range: 2.0, attackRate: 1.25, cost: { food: 55, wood: 12 }, trainTime: 12, population: 1, color: 0x84918f, role: 'defense' },
+  militia: { name: 'Ополченец', icon: '⚒️', hp: 95, speed: 3.6, damage: 13, range: 1.8, attackRate: 1.15, cost: { food: 22 }, trainTime: 6, population: 1, color: 0x9a8a6a, role: 'melee' },
+  lightCavalry: { name: 'Лёгкий всадник', icon: '🐎', hp: 165, speed: 5.8, damage: 24, range: 2.1, attackRate: .95, cost: { food: 65, gold: 18, wood: 8 }, trainTime: 16, population: 2, color: 0x9a7657, role: 'cavalry' },
+  heavyCavalry: { name: 'Тяжёлый всадник', icon: '♞', hp: 255, speed: 4.8, damage: 38, range: 2.1, attackRate: 1.1, cost: { food: 85, gold: 35, stone: 12 }, trainTime: 23, population: 2, color: 0x858d92, role: 'cavalry' },
+  horseArcher: { name: 'Конный лучник', icon: '🏹', hp: 125, speed: 6.4, damage: 16, range: 10, attackRate: 1.4, cost: { food: 58, wood: 20, gold: 12 }, trainTime: 19, population: 2, color: 0x9c8053, role: 'ranged' }
 };
 
 // Общие игровые классы доступны всем фракциям в прототипе. Названия и бонусы фракций сохранены из дизайн-библии.

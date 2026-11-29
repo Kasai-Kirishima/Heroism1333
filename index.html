@@ -29,12 +29,14 @@
           <div class="start-settings">
             <label>ВАША ФРАКЦИЯ<select id="faction-select"></select></label>
             <div class="faction-emblem-preview"><img id="faction-flag-preview" src="./assets/flags/england.png" alt="Знамя фракции"><div><strong id="faction-name-preview">Англия</strong><span>Знамя выбранной фракции</span></div></div>
+            <label class="color-setting">ЦВЕТ ВАШЕЙ АРМИИ<input id="player-color-input" type="color" value="#4b7187"></label>
             <div class="start-faction-description" id="faction-description"></div>
           </div>
           <div class="start-actions start-menu-actions">
             <button id="open-party-settings" class="start-play">Новая партия <span>→</span></button>
             <button id="open-map-editor" class="start-random">Редактор карт</button>
             <button id="open-game-options" class="start-random">Настройки</button>
+            <button id="open-achievements-from-menu" class="start-random">🏆 Достижения</button>
           </div>
         </div>
 
@@ -44,15 +46,19 @@
           <div class="start-settings">
             <div class="party-section-title">Противники</div>
             <label>КОЛИЧЕСТВО ПРОТИВНИКОВ<select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противника</option><option value="3">3 противника</option><option value="4">4 противника</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option></select></label>
-            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайные фракции противников</label><div id="opponent-factions-list" class="opponent-factions-list"></div>
+            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайные фракции противников</label>
+            <div id="opponent-factions-list" class="opponent-factions-list"></div>
+            <div id="opponent-bot-settings" class="opponent-bot-settings" aria-label="Настройки каждого противника"></div>
             <div class="party-section-title">Генерация карты</div>
             <div class="start-setting-row">
               <label>ТИП МЕСТНОСТИ<select id="map-generator-select"><option value="continents">Материки</option><option value="island">Остров</option><option value="archipelago">Архипелаг</option><option value="mountains">Горы</option><option value="highlands">Нагорье</option><option value="plains">Равнины</option></select></label>
               <label>РАЗМЕР КАРТЫ<select id="map-size-select"><option value="512">512 × 512 · Средняя</option><option value="768">768 × 768 · Большая</option><option value="1024" selected>1024 × 1024 · Огромная</option><option value="1536">1536 × 1536 · Колоссальная</option><option value="2048">2048 × 2048 · Гигантская</option><option value="3072">3072 × 3072 · Огромный мир</option><option value="4096">4096 × 4096 · Максимальная</option></select></label>
             </div>
             <label class="random-opponents-toggle"><input id="random-seed-check" type="checkbox" checked> Случайный сид карты</label>
-            <label>СИД КАРТЫ<input id="map-seed-input" type="number" min="1" max="99999999" value="1333"></label>
+            <label>СИД КАРТЫ<input id="map-seed-input" type="number" min="1" max="4294967295" value="1333"></label>
             <div class="start-setting-row"><label>ВРЕМЯ НАЧАЛА<select id="start-time-select"><option value="6" selected>Утро · 06:00</option><option value="12">Полдень · 12:00</option><option value="18">Вечер · 18:00</option><option value="0">Ночь · 00:00</option><option value="random">Случайное время</option></select></label><label>ПОГОДА<select id="start-weather-select"><option value="random" selected>Динамическая</option><option value="clear">Ясно</option><option value="cloudy">Облачно</option><option value="rain">Дождь</option><option value="fog">Туман</option><option value="snow">Снег</option></select></label></div>
+            <label class="random-opponents-toggle"><input id="advanced-map-settings" type="checkbox"> Подробные настройки карты</label>
+            <div id="advanced-map-options" class="advanced-map-options hidden">
             <div class="party-slider-grid">
               <label>КОЛИЧЕСТВО РЕК <span id="river-count-value">2</span><input id="river-count-slider" type="range" min="0" max="12" value="2"></label>
               <label>ПЕРЕПАДЫ ВЫСОТ <span id="elevation-value">58%</span><input id="elevation-slider" type="range" min="0" max="100" value="58"></label>
@@ -62,6 +68,8 @@
               <label>КОЛИЧЕСТВО РЕСУРСОВ <span id="resources-value">100%</span><input id="resources-slider" type="range" min="25" max="250" value="100"></label>
               <label>ПЛОТНОСТЬ ЛЕСОВ <span id="forest-value">100%</span><input id="forest-slider" type="range" min="10" max="300" value="100"></label>
             </div>
+            </div>
+            <label class="random-opponents-toggle"><input id="start-army-check" type="checkbox" checked> Начать с небольшой армией</label>
           </div>
           <label class="map-upload-label">ЗАГРУЗИТЬ СВОЮ КАРТУ (JSON)<input id="map-file-input" type="file" accept="application/json,.json"></label>
           <div id="loaded-map-label" class="loaded-map-label">Выберите параметры генерации или загрузите свою карту.</div>
@@ -96,7 +104,7 @@
         <section class="editor-section"><h2>Новая карта</h2>
           <label>Тип местности<select id="editor-generator"><option value="continents">Материки</option><option value="island">Остров</option><option value="archipelago">Архипелаг</option><option value="mountains">Горы</option><option value="highlands">Нагорье</option><option value="plains">Равнины</option></select></label>
           <label>Размер<select id="editor-size"><option value="512">512 × 512</option><option value="768">768 × 768</option><option value="1024" selected>1024 × 1024</option><option value="1536">1536 × 1536</option><option value="2048">2048 × 2048</option><option value="3072">3072 × 3072</option><option value="4096">4096 × 4096</option></select></label>
-          <label>Сид карты<div class="editor-seed-row"><input id="editor-seed" type="number" min="1" max="99999999" value="1333"><button id="editor-seed-random" type="button">↻</button></div></label>
+          <label>Сид карты<div class="editor-seed-row"><input id="editor-seed" type="number" min="1" max="4294967295" value="1333"><button id="editor-seed-random" type="button">↻</button></div></label>
           <label>Озёра <input id="editor-lakes" type="range" min="0" max="60" value="10"></label>
           <label>Размер озёр <input id="editor-lake-size" type="range" min="35" max="250" value="100"></label>
           <label>Реки <input id="editor-rivers" type="range" min="0" max="12" value="2"></label>
@@ -132,9 +140,12 @@
       </div>
       <div class="resource-strip" id="resource-strip" aria-label="Ресурсы"></div>
       <div class="top-actions">
+        <div class="player-faction-chip" title="Ваша фракция"><img id="top-faction-flag" src="./assets/flags/england.png" alt=""><i id="top-faction-color-dot" aria-label="Цвет армии"></i><strong id="top-faction-name">Англия</strong></div>
+        <span id="fps-counter" class="fps-counter" title="Частота кадров">FPS: --</span>
         <div class="season-chip"><span class="season-dot"></span><img id="weather-icon" class="weather-icon" src="./assets/icons/environment/sun.png" alt="Погода"><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
         <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button>
-        <button class="icon-button" id="speed-button" title="Скорость игры">×1</button>
+        <label class="time-speed-wrap" title="Скорость игрового времени"><span>ВРЕМЯ</span><select id="speed-button" class="time-speed-select" aria-label="Скорость игрового времени"><option value="0.25">×0,25</option><option value="0.5">×0,5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="8">×8</option></select></label>
+        <button class="icon-button achievement-open-button" id="achievements-button" title="Достижения">🏆 <span id="achievement-count">0/24</span></button>
         <button class="icon-button" id="help-button" title="Управление">?</button>
       </div>
     </header>
@@ -150,12 +161,14 @@
       <section class="help-popover hidden" id="help-popover">
         <button class="close-button" id="close-help">×</button>
         <div class="eyebrow">ПОЛЕВОЕ РУКОВОДСТВО</div><h2>Управление</h2>
-        <p><kbd>ЛКМ</kbd> выбрать юнита или здание. <kbd>Shift</kbd> — добавить к выбору.</p>
-        <p><kbd>ПКМ</kbd> по земле — двигаться; по ресурсу — добывать; по врагу — атаковать.</p>
-        <p><kbd>F</kbd> — атака-марш: отряд идёт к точке и сам атакует замеченных врагов.</p>
-        <p><kbd>B</kbd> строительство, <kbd>R</kbd> повернуть здание, <kbd>Esc</kbd> отмена.</p>
-        <p><kbd>WASD</kbd> перемещение камеры, колесо мыши — масштаб, правая кнопка мыши + движение — поворот камеры.</p>
-        <p class="muted">Прототип: баланс и скорости тестовые. Сохранение между сессиями пока не включено.</p>
+        <p><kbd>ЛКМ</kbd> — выделить; рамка ЛКМ — выбрать несколько; <kbd>Shift</kbd> — добавить к выделению.</p>
+        <p><kbd>ПКМ</kbd> — приказ; по врагу — атака; по ресурсу — добыча. <kbd>WASD</kbd> — камера; колесо — масштаб; ПКМ + движение — вращение.</p>
+        <p><kbd>B</kbd> — строительство; <kbd>R</kbd> — повернуть; <kbd>Esc</kbd> — отменить; <kbd>Space</kbd> — пауза; <kbd>Z</kbd> / <kbd>+</kbd> — быстрее; <kbd>−</kbd> — медленнее; скорость также выбирается в верхней панели.</p>
+        <p><kbd>F</kbd> — атака-марш; <kbd>V</kbd> — патруль; <kbd>X</kbd> — остановить; <kbd>H</kbd> — удерживать; <kbd>M</kbd> — перемещение.</p>
+        <p><kbd>G</kbd> — добыча; <kbd>P</kbd> — ферма; <kbd>Q</kbd> — построение; <kbd>C</kbd> — тактика; <kbd>K</kbd> — центр камеры.</p>
+        <p><kbd>🏆</kbd> — открыть достижения; <kbd>Esc</kbd> — закрыть окно достижений.</p>
+        <p><kbd>F1</kbd> — центр города; <kbd>F2</kbd> — армия; <kbd>F3</kbd> — крестьяне; <kbd>F4</kbd> — все юниты; <kbd>Ctrl+A</kbd> — боевая армия.</p>
+        <p class="muted"><kbd>Ctrl</kbd> + <kbd>1–9</kbd> — сохранить группу; <kbd>Ctrl+Shift</kbd> + цифра — дополнить; <kbd>1–9</kbd> — выбрать группу.</p>
       </section>
     </main>
 
@@ -170,6 +183,15 @@
     </footer>
     <div class="bottom-status"><span class="status-faction"><img id="player-faction-flag" src="./assets/flags/england.png" alt="Знамя"><i class="status-light"></i><span id="player-faction-label">Ваша фракция</span></span><span id="status-message">Готово</span><span id="opponent-factions-label">Противники</span></div>
   </div>
+  <section class="achievement-overlay hidden" id="achievement-overlay" aria-hidden="true">
+        <div class="achievement-modal" role="dialog" aria-modal="true" aria-labelledby="achievement-heading">
+          <header class="achievement-modal-head"><div><div class="eyebrow">ЛЕТОПИСЬ ВАШЕГО ПРАВЛЕНИЯ</div><h2 id="achievement-heading">Достижения</h2><p id="achievement-summary">0 из 24 · 0 очков</p></div><button class="close-button" id="close-achievements" aria-label="Закрыть">×</button></header>
+          <div class="achievement-overall"><div class="achievement-overall-track"><i id="achievement-overall-progress"></i></div><span id="achievement-overall-percent">0%</span></div>
+          <nav class="achievement-filters" aria-label="Фильтр достижений"><button data-achievement-filter="all" class="active">Все</button><button data-achievement-filter="unlocked">Полученные</button><button data-achievement-filter="locked">Не полученные</button></nav>
+          <div class="achievement-list" id="achievement-list"></div>
+          <footer class="achievement-modal-foot"><span>Достижения сохраняются в этом браузере.</span><span>Профиль: Летописец</span></footer>
+        </div>
+  </section>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

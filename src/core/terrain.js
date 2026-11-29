@@ -81,7 +81,9 @@ export class Terrain {
     if (!Array.isArray(this.mapData?.water)) this.makeInitialWater();
     if (!Array.isArray(this.mapData?.rivers)) this.makeInitialRivers();
 
-    this.segments = Math.max(160, Math.min(560, Math.round(this.size / 7.4)));
+    const quality = config.clientSettings?.graphicsQuality || 'medium';
+    const maxSegments = quality === 'high' ? 520 : quality === 'low' ? 280 : 400;
+    this.segments = Math.max(128, Math.min(maxSegments, Math.round(this.size / 7.4)));
     this.geometry = new THREE.PlaneGeometry(this.size, this.size, this.segments, this.segments);
     const pos = this.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setZ(i, this.getHeight(pos.getX(i), -pos.getY(i)));

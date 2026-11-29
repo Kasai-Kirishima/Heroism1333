@@ -121,6 +121,7 @@ export class FogOfWar {
     return iz * this.resolution + ix;
   }
   isVisible(x, z) { const i = this.cellIndex(x,z); return i >= 0 && this.state[i] === 2; }
+  exploredPercent() { let count = 0; for (let i = 0; i < this.state.length; i++) if (this.state[i] > 0) count++; return count / this.state.length * 100; }
   isExplored(x, z) { const i = this.cellIndex(x,z); return i >= 0 && this.state[i] > 0; }
 
   applyEntityVisibility() {

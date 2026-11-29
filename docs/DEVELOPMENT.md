@@ -14,6 +14,7 @@
 - `core/models.js` — временные процедурные модели зданий, бойцов и ресурсов.
 - `core/input.js` — выбор, рамка выделения, клики по целям, атака-марш, камера и клавиши.
 - `core/game.js` — игровой цикл, перемещение, атака, снаряды, экономика, строительство, тренировка войск и стратегические тики ИИ.
+- `core/time-control.js` — допустимые скорости симуляции и разбиение ускоренного шага на безопасные подшаги.
 - `data/catalog.js` — фракции, здания, классы войск и тестовый баланс.
 - `ui/hud.js` — ресурсы, сведения о выбранном объекте, команды и мини-карта.
 
@@ -39,3 +40,13 @@
 ## Проверка перед расширением
 
 После каждой системной правки проверять: запуск из GitHub Pages, стартовую генерацию трёх размеров карты, загрузку экспортированного JSON, строительство на разной высоте, проходимость возле озёр, выделение отряда, атаку по клику, атаку-марш и одну волну ИИ. Числа баланса считать тестовыми до игровых испытаний.
+
+
+## Achievements profile (0.8.3)
+
+`src/core/achievements.js` owns the browser-local profile, unlock conditions, progress counters and localStorage persistence. `HUD` shows the achievement library and unlock notifications. `Game` records the gameplay events. Keep unlock conditions in the tracker and record events at the source of truth (construction completion, unit completion, resource gather, target destruction, victory/defeat). This is intentionally independent of Steamworks so GitHub Pages remains a static web deployment. A future native Steam build can map the same achievement IDs to Steamworks definitions.
+
+
+## Скорость времени и кадры
+
+Рендер выполняется через `requestAnimationFrame` и не имеет программного лимитера FPS; фактическая частота кадров зависит от браузера и частоты обновления дисплея. Для устойчивости симуляция ограничивает реальный delta time при резком переключении вкладки и разбивает ускоренные игровые шаги на отрезки не более 1/30 секунды. Это ограничивает величину игрового шага, а не количество кадров рендера. Допустимые скорости хранятся в `core/time-control.js`; пауза остаётся отдельным флагом.

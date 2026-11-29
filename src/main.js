@@ -1,5 +1,6 @@
 import { FACTIONS, FACTION_KEYS } from './data/catalog.js';
 import { FLAG_ASSETS } from './data/assets.js';
+import { AchievementTracker, ACHIEVEMENT_DEFINITIONS } from './core/achievements.js';
 
 const menu=document.getElementById('start-screen');
 const gameShell=document.getElementById('game-shell');
@@ -12,16 +13,61 @@ const optionsPanel=document.getElementById('game-options-panel');
 const mapEditorScreen=document.getElementById('map-editor-screen');
 const viewport=document.getElementById('viewport');
 let activeGame=null,activeEditor=null,loadedMapData=null;
+const profileAchievements = new AchievementTracker();
+let profileAchievementFilter = 'all';
+function renderProfileAchievements() {
+  const tracker = profileAchievements;
+  const unlocked = new Set(tracker.unlocked);
+  const summary = document.getElementById('achievement-summary');
+  const percent = document.getElementById('achievement-overall-percent');
+  const progress = document.getElementById('achievement-overall-progress');
+  const list = document.getElementById('achievement-list');
+  if (summary) summary.textContent = `${tracker.unlocked.length} из ${ACHIEVEMENT_DEFINITIONS.length} · ${tracker.points} очков`;
+  if (percent) percent.textContent = `${tracker.percent}%`;
+  if (progress) progress.style.width = `${tracker.percent}%`;
+  const items = ACHIEVEMENT_DEFINITIONS.filter(item => profileAchievementFilter === 'all' || (profileAchievementFilter === 'unlocked' ? unlocked.has(item.id) : !unlocked.has(item.id)));
+  if (list) list.innerHTML = items.map(item => {
+    const done = unlocked.has(item.id), state = tracker.progress(item);
+    const value = Math.min(state.value, state.total);
+    const current = Number.isInteger(value) ? value.toLocaleString('ru-RU') : value.toFixed(1);
+    return `<article class="achievement-card ${done ? 'unlocked' : ''}"><div class="achievement-emblem">${item.icon}</div><div><h3>${item.title}</h3><p>${item.description}</p><div class="achievement-meta"><span>${done ? 'Получено' : `${current} / ${state.total}`}</span><span>${item.points} очк.</span></div>${done ? '' : `<div class="achievement-progress"><i style="width:${Math.round(state.ratio * 100)}%"></i></div>`}</div></article>`;
+  }).join('') || '<div class="achievement-empty">В этой категории пока нет достижений.</div>';
+  document.querySelectorAll('[data-achievement-filter]').forEach(button => button.classList.toggle('active', button.dataset.achievementFilter === profileAchievementFilter));
+}
+
 
 function fillFactionSelect(select,selected){
   select.innerHTML='<option value="random">Случайная фракция</option>'+FACTION_KEYS.map(key=>`<option value="${key}">${FACTIONS[key].name}</option>`).join('');
   select.value=selected;
 }
 function randomFrom(items){return items[Math.floor(Math.random()*items.length)];}
+function makeRandomSeed(){const values=new Uint32Array(1);if(globalThis.crypto?.getRandomValues)crypto.getRandomValues(values);else values[0]=(Date.now()^Math.floor(Math.random()*0xffffffff))>>>0;return 1+(values[0]%4294967294);}
 function shuffled(items){const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;}
 fillFactionSelect(playerSelect,'england');
+const opponentBotSettings=document.getElementById('opponent-bot-settings');
+const opponentProfiles=new Map();
+const botPalette=['#9b5548','#6a82a6','#9a7b45','#66815b','#8b668f','#4d8180','#ad744e','#777c8d'];
+let playerColorTouched=false;
+const toHex=value=>`#${(Number(value)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
+function defaultBotProfile(key,index){return {difficulty:'normal',color:key&&FACTIONS[key]?toHex(FACTIONS[key].color):botPalette[index%botPalette.length]};}
+function readBotSettingsFromDOM(){
+  opponentBotSettings.querySelectorAll('[data-bot-key]').forEach(card=>{
+    const key=card.dataset.botKey;
+    opponentProfiles.set(key,{difficulty:card.querySelector('[data-bot-difficulty]')?.value||'normal',color:card.querySelector('[data-bot-color]')?.value||botPalette[0]});
+  });
+}
 function checkedOpponentKeys(){return [...opponentList.querySelectorAll('input[data-faction]:checked')].map(input=>input.dataset.faction);}
+function renderBotSettings(keys,randomMode){
+  opponentBotSettings.innerHTML=keys.map((key,index)=>{
+    const storeKey=randomMode?`slot-${index+1}`:key;
+    const profile=opponentProfiles.get(storeKey)||defaultBotProfile(randomMode?null:key,index);
+    const name=randomMode?`Противник ${index+1} · случайная фракция`:FACTIONS[key]?.name||'Противник';
+    const flag=randomMode?'./assets/ui/minimap-frame.png':(FLAG_ASSETS[key]||FLAG_ASSETS.france);
+    return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
+  }).join('');
+}
 function renderOpponentFactions(preferred=null){
+  readBotSettingsFromDOM();
   const current=preferred||checkedOpponentKeys();
   const options=FACTION_KEYS.filter(key=>playerSelect.value==='random'||key!==playerSelect.value);
   const max=Number(opponentCount.value)||1;
@@ -29,6 +75,7 @@ function renderOpponentFactions(preferred=null){
   for(const key of options){if(chosen.length>=max)break;if(!chosen.includes(key))chosen.push(key);}
   const randomMode=document.getElementById('random-opponents-check').checked;
   opponentList.innerHTML=options.map(key=>{const f=FACTIONS[key];return `<label class="opponent-faction"><input type="checkbox" data-faction="${key}" ${chosen.includes(key)?'checked':''} ${randomMode?'disabled':''}><img class="opponent-flag" src="${FLAG_ASSETS[key]}" alt="" loading="lazy"><span>${f.name}</span></label>`;}).join('');
+  renderBotSettings(randomMode?Array.from({length:max},(_,i)=>`slot-${i+1}`):chosen,randomMode);
 }
 function updateFactionDescription(){
   const key=playerSelect.value;
@@ -38,6 +85,8 @@ function updateFactionDescription(){
   if(preview){preview.src=FLAG_ASSETS[key]||FLAG_ASSETS.england;preview.alt=key==='random'?'Случайное знамя':'Знамя '+(f?.name||'фракции');}
   if(name)name.textContent=key==='random'?'Случайная фракция':(f?.name||'Фракция');
   document.getElementById('faction-description').textContent=key==='random'?'Случайная фракция будет выбрана перед началом партии.':`${f.bonus} · ${f.description}`;
+  const colorInput=document.getElementById('player-color-input');
+  if(colorInput&&!playerColorTouched&&f)colorInput.value=toHex(f.color);
 }
 function updateOpponentCountFromChecks(){
   if(document.getElementById('random-opponents-check').checked)return;
@@ -49,10 +98,11 @@ function syncSlider(id,outputId,suffix='%'){
 }
 playerSelect.addEventListener('change',()=>{updateFactionDescription();renderOpponentFactions();});
 opponentCount.addEventListener('change',()=>renderOpponentFactions());
-opponentList.addEventListener('change',updateOpponentCountFromChecks);
-document.getElementById('random-opponents-check').addEventListener('change',e=>{
-  const mode=e.target.checked;opponentList.querySelectorAll('input[data-faction]').forEach(input=>input.disabled=mode);opponentList.classList.toggle('opponents-random-mode',mode);
-});
+opponentList.addEventListener('change',()=>{updateOpponentCountFromChecks();renderOpponentFactions();});
+opponentBotSettings.addEventListener('change',readBotSettingsFromDOM);
+opponentBotSettings.addEventListener('input',readBotSettingsFromDOM);
+document.getElementById('random-opponents-check').addEventListener('change',()=>renderOpponentFactions());
+document.getElementById('player-color-input').addEventListener('input',()=>{playerColorTouched=true;});
 renderOpponentFactions(['france']);updateFactionDescription();
 for(const [id,output,suffix] of [['elevation-slider','elevation-value','%'],['relief-slider','relief-value','%'],['lake-count-slider','lake-count-value',''],['lake-size-slider','lake-size-value','%'],['river-count-slider','river-count-value',''],['resources-slider','resources-value','%'],['forest-slider','forest-value','%'],['ui-scale','ui-scale-value','%'],['ui-volume','ui-volume-value','%']])syncSlider(id,output,suffix);
 
@@ -60,6 +110,11 @@ document.getElementById('open-party-settings').addEventListener('click',()=>{mai
 document.getElementById('back-to-factions').addEventListener('click',()=>{settingsPanel.classList.add('hidden');mainPanel.classList.remove('hidden');});
 document.getElementById('open-game-options').addEventListener('click',()=>{mainPanel.classList.add('hidden');settingsPanel.classList.add('hidden');optionsPanel.classList.remove('hidden');});
 document.getElementById('back-from-options').addEventListener('click',()=>{optionsPanel.classList.add('hidden');mainPanel.classList.remove('hidden');});
+document.getElementById('open-achievements-from-menu').addEventListener('click',()=>{const overlay=document.getElementById('achievement-overlay');overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false');renderProfileAchievements();});
+document.getElementById('close-achievements').addEventListener('click',()=>{const overlay=document.getElementById('achievement-overlay');overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true');});
+document.getElementById('achievement-overlay').addEventListener('click',event=>{if(event.target.id==='achievement-overlay'){event.currentTarget.classList.add('hidden');event.currentTarget.setAttribute('aria-hidden','true');}});
+document.getElementById('achievement-overlay').addEventListener('click',event=>{const filter=event.target.closest('[data-achievement-filter]');if(!filter)return;profileAchievementFilter=filter.dataset.achievementFilter;renderProfileAchievements();});
+window.addEventListener('keydown',event=>{const overlay=document.getElementById('achievement-overlay');if(event.code==='Escape'&&overlay&&!overlay.classList.contains('hidden')){overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true');event.preventDefault();event.stopImmediatePropagation();}});
 
 function readClientSettings(){
   return {graphicsQuality:document.getElementById('graphics-quality').value,shadows:document.getElementById('graphics-shadows').checked,uiScale:Number(document.getElementById('ui-scale').value),uiVolume:Number(document.getElementById('ui-volume').value)};
@@ -80,12 +135,19 @@ document.getElementById('save-game-options').addEventListener('click',()=>{
 
 document.getElementById('random-seed-button').addEventListener('click',()=>{
   loadedMapData=null;document.getElementById('map-file-input').value='';
-  document.getElementById('loaded-map-label').textContent='Будет создана новая карта с новым сидом.';
+  document.getElementById('loaded-map-label').textContent='Создан новый случайный сид.';
   document.getElementById('random-seed-check').checked=true;
-  document.getElementById('map-seed-input').value=String(Math.floor(10000+Math.random()*89990000));
+  document.getElementById('map-seed-input').value=String(makeRandomSeed());
+  document.getElementById('map-seed-input').disabled=true;
 });
-document.getElementById('random-seed-check').addEventListener('change',e=>{document.getElementById('map-seed-input').disabled=e.target.checked;});
+document.getElementById('random-seed-check').addEventListener('change',e=>{
+  const seedInput=document.getElementById('map-seed-input');
+  if(e.target.checked) seedInput.value=String(makeRandomSeed());
+  seedInput.disabled=e.target.checked;
+});
 document.getElementById('map-seed-input').disabled=document.getElementById('random-seed-check').checked;
+if(document.getElementById('random-seed-check').checked)document.getElementById('map-seed-input').value=String(makeRandomSeed());
+document.getElementById('advanced-map-settings').addEventListener('change',e=>document.getElementById('advanced-map-options').classList.toggle('hidden',!e.target.checked));
 
 document.getElementById('map-file-input').addEventListener('change',async e=>{
   const file=e.target.files?.[0];if(!file)return;
@@ -111,17 +173,18 @@ function currentPartyConfig(mapDataOverride=undefined){
   const limit=Number(opponentCount.value)||1,randomOpponents=document.getElementById('random-opponents-check').checked;
   let opponentFactions=randomOpponents?shuffled(FACTION_KEYS.filter(k=>k!==playerFaction)).slice(0,limit):checkedOpponentKeys().filter(k=>k!==playerFaction).slice(0,limit);
   if(!randomOpponents&&opponentFactions.length<limit){const rest=shuffled(FACTION_KEYS.filter(k=>k!==playerFaction&&!opponentFactions.includes(k)));opponentFactions=[...opponentFactions,...rest.slice(0,limit-opponentFactions.length)];}
-  const useRandomSeed=document.getElementById('random-seed-check').checked;
-  const seed=useRandomSeed?Math.floor(10000+Math.random()*89990000):(Number(document.getElementById('map-seed-input').value)||1333);
+  const seed=Math.max(1,Math.floor(Number(document.getElementById('map-seed-input').value)||makeRandomSeed()));
+  document.getElementById('map-seed-input').value=String(seed);
   const clientSettings=(()=>{try{return JSON.parse(localStorage.getItem('heroism1333-settings')||'null')||readClientSettings();}catch{return readClientSettings();}})();
+  const opponentSettings=opponentFactions.map((factionId,index)=>{const storeKey=randomOpponents?`slot-${index+1}`:factionId;const profile=opponentProfiles.get(storeKey)||defaultBotProfile(randomOpponents?null:factionId,index);return {factionId,difficulty:profile.difficulty,color:profile.color};});
   return {
-    playerFaction,enemyFaction:opponentFactions[0]||'france',opponentFactions,
+    playerFaction,playerColor:document.getElementById('player-color-input').value,enemyFaction:opponentFactions[0]||'france',opponentFactions,opponentSettings,
     mapSize:Number(document.getElementById('map-size-select').value),generator:document.getElementById('map-generator-select').value,seed,
     elevation:Number(document.getElementById('elevation-slider').value),relief:Number(document.getElementById('relief-slider').value),
     lakeCount:Number(document.getElementById('lake-count-slider').value),lakeSize:Number(document.getElementById('lake-size-slider').value),
     riverCount:Number(document.getElementById('river-count-slider').value),resourceDensity:Number(document.getElementById('resources-slider').value),forestDensity:Number(document.getElementById('forest-slider').value),
     startHour:document.getElementById('start-time-select').value==='random'?Math.floor(Math.random()*24):Number(document.getElementById('start-time-select').value),
-    startWeather:document.getElementById('start-weather-select').value,mapData:mapDataOverride===undefined?loadedMapData:mapDataOverride,clientSettings
+    startWeather:document.getElementById('start-weather-select').value,startArmy:document.getElementById('start-army-check').checked,mapData:mapDataOverride===undefined?loadedMapData:mapDataOverride,clientSettings
   };
 }
 async function startGame(mapDataOverride=undefined){
@@ -141,7 +204,7 @@ async function openEditor(){
   if(activeEditor)return;
   try{
     const {MapEditor}=await import('./core/map-editor.js');
-    const defaults={size:Number(document.getElementById('map-size-select').value),seed:Number(document.getElementById('map-seed-input').value)||1333,generator:document.getElementById('map-generator-select').value,elevation:Number(document.getElementById('elevation-slider').value),relief:Number(document.getElementById('relief-slider').value),lakeCount:Number(document.getElementById('lake-count-slider').value),lakeSize:Number(document.getElementById('lake-size-slider').value),riverCount:Number(document.getElementById('river-count-slider').value),mapData:loadedMapData};
+    const defaults={size:Number(document.getElementById('map-size-select').value),seed:Number(document.getElementById('map-seed-input').value)||makeRandomSeed(),generator:document.getElementById('map-generator-select').value,elevation:Number(document.getElementById('elevation-slider').value),relief:Number(document.getElementById('relief-slider').value),lakeCount:Number(document.getElementById('lake-count-slider').value),lakeSize:Number(document.getElementById('lake-size-slider').value),riverCount:Number(document.getElementById('river-count-slider').value),mapData:loadedMapData};
     menu.classList.add('start-screen-hidden');mapEditorScreen.classList.remove('hidden');
     activeEditor=new MapEditor(mapEditorScreen,defaults,{
       onBack:()=>{activeEditor?.dispose();activeEditor=null;mapEditorScreen.classList.add('hidden');menu.classList.remove('start-screen-hidden');},

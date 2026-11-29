@@ -13,9 +13,12 @@ export function createScene(viewport, config = {}) {
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const quality = config.clientSettings?.graphicsQuality || 'medium';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : quality === 'low' ? 1.0 : 1.35));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.25 : quality === 'low' ? .72 : .95));
   renderer.setSize(viewport.clientWidth, viewport.clientHeight);
   renderer.shadowMap.enabled = config.clientSettings?.shadows !== false && quality !== 'low';
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.info.autoReset = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -27,7 +30,7 @@ export function createScene(viewport, config = {}) {
   const sun = new THREE.DirectionalLight(0xffe2b5, 2.2);
   sun.position.set(-55, 95, 42);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
+  sun.shadow.mapSize.set(quality === 'high' ? 1536 : 1024, quality === 'high' ? 1536 : 1024);
   sun.shadow.camera.left = -Math.max(100, (config.mapSize || 420) * .44);
   sun.shadow.camera.right = Math.max(100, (config.mapSize || 420) * .44);
   sun.shadow.camera.top = Math.max(100, (config.mapSize || 420) * .44);
@@ -43,7 +46,8 @@ export function createScene(viewport, config = {}) {
   const rand = (() => { let a = (Number(config.seed) || 1333) >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
   const grassGeo = new THREE.ConeGeometry(.12, .42, 4);
   const grassMat = new THREE.MeshStandardMaterial({ color: 0x9aa46e, roughness: 1 });
-  const grass = new THREE.InstancedMesh(grassGeo, grassMat, Math.round(terrain.size * .65));
+  const grassDensity = quality === 'high' ? .36 : quality === 'low' ? .07 : .16;
+  const grass = new THREE.InstancedMesh(grassGeo, grassMat, Math.round(terrain.size * grassDensity));
   const dummy = new THREE.Object3D();
   let placed = 0;
   for (let i = 0; i < grass.count; i++) {
@@ -55,7 +59,7 @@ export function createScene(viewport, config = {}) {
     grass.setMatrixAt(placed++, dummy.matrix);
   }
   grass.count = placed; grass.instanceMatrix.needsUpdate = true;
-  grass.castShadow = false; grass.receiveShadow = true; scene.add(grass);
+  grass.castShadow = false; grass.receiveShadow = quality === 'high'; scene.add(grass);
   return { scene, camera, renderer, sun, hemi, terrain, ground: terrain.mesh };
 }
 

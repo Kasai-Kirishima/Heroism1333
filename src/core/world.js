@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { BUILDINGS, UNITS, FACTIONS } from '../data/catalog.js';
-import { makeTree, makeRock, makeGoldOre, makeBerryBush, makeBuilding, makeUnit, addHealthBar } from './models.js';
+import { getAIDifficulty, makeAIStartingStock } from './ai-balance.js';
+import { makeTree, makeRock, makeGoldOre, makeBerryBush, makeBuilding, makeUnit, makeAnimal, addHealthBar } from './models.js';
 
 function seededRandom(seed) {
   let a = seed >>> 0;
   return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+}
+function colorFromHex(value, fallback) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value >>> 0;
+  if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return Number.parseInt(value.slice(1), 16);
+  return fallback >>> 0;
 }
 
 export class World {
@@ -12,12 +18,19 @@ export class World {
     this.scene = scene;
     this.terrain = terrain;
     this.mapSize = terrain.size;
+    this.config = config;
+    this.startArmy = config.startArmy !== false;
     this.playerFaction = config.playerFaction || 'england';
     this.enemyFaction = config.enemyFaction || 'france';
     this.opponentFactions = (Array.isArray(config.opponentFactions) && config.opponentFactions.length ? config.opponentFactions : [this.enemyFaction]).filter((key, i, list) => FACTIONS[key] && key !== this.playerFaction && list.indexOf(key) === i).slice(0, 8);
     if (!this.opponentFactions.length) this.opponentFactions = [this.enemyFaction];
-    this.playerColor = FACTIONS[this.playerFaction]?.color ?? 0x4b7187;
-    this.enemyColor = FACTIONS[this.enemyFaction]?.color ?? 0x9b5548;
+    this.playerColor = colorFromHex(config.playerColor, FACTIONS[this.playerFaction]?.color ?? 0x4b7187);
+    this.opponentSettings = this.opponentFactions.map((factionId, index) => {
+      const supplied = (config.opponentSettings || []).find(entry => entry?.factionId === factionId) || {};
+      return { factionId, difficulty: supplied.difficulty || 'normal', color: colorFromHex(supplied.color, FACTIONS[factionId]?.color ?? 0x9b5548) };
+    });
+    this.opponentByFaction = new Map(this.opponentSettings.map(entry => [entry.factionId, entry]));
+    this.enemyColor = this.opponentSettings[0]?.color ?? (FACTIONS[this.enemyFaction]?.color ?? 0x9b5548);
     this.playerStart = terrain.nearestWalkable(-this.mapSize * .32, 0);
     const spread = Math.min(.95, (this.opponentFactions.length - 1) * .16);
     this.opponentStarts = this.opponentFactions.map((factionId, i) => {
@@ -33,11 +46,32 @@ export class World {
     this.decor = [];
     this.projectiles = [];
     this.effects = [];
+    this.animals = [];
     this.nextId = 1;
-    this.ai = { waveTimer: 210, waveNumber: 0, waveUnits: [], thinkTimer: 0, stock: { food: 230 * this.opponentFactions.length, wood: 190 * this.opponentFactions.length, stone: 100 * this.opponentFactions.length, gold: 70 * this.opponentFactions.length }, lastOrder: 0 };
+    this.aiByFaction = new Map(this.opponentSettings.map(setting => [setting.factionId, {
+      factionId: setting.factionId,
+      difficulty: setting.difficulty,
+      profile: getAIDifficulty(setting.difficulty),
+      stock: makeAIStartingStock(),
+      waveTimer: Math.max(140, getAIDifficulty(setting.difficulty).waveSeconds * 1.1),
+      waveNumber: 0,
+      lastOrder: 0,
+      nextWorkerAt: 0
+    }]));
+    // Legacy aggregate alias retained for older helper code; the economy and AI use per-bot stocks.
+    this.ai = { waveTimer: 210, waveNumber: 0, waveUnits: [], thinkTimer: 0, stock: makeAIStartingStock(this.opponentFactions.length), lastOrder: 0 };
     this.createTerrainProps();
     this.createStartingSettlement();
     this.opponentStarts.forEach(start => this.createEnemyCamp(start));
+  }
+
+
+  getAIState(factionId) {
+    return this.aiByFaction.get(factionId) || this.ai;
+  }
+
+  getAIStock(factionId) {
+    return this.getAIState(factionId).stock;
   }
 
   createTerrainProps() {
@@ -52,7 +86,7 @@ export class World {
       else if (kind === 'gold') mesh = makeGoldOre();
       else mesh = makeBerryBush();
       mesh.position.set(x, this.terrain.getHeight(x, z), z);
-      mesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      mesh.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
       this.scene.add(mesh);
       const node = { id: this.nextId++, kind, x, z, amount, maxAmount: amount, mesh, radius: kind === 'wood' ? 1.6 : 1.2 };
       mesh.userData.entity = node;
@@ -79,7 +113,9 @@ export class World {
     }
 
     const density = Number(this.terrain.resourceDensity || 1);
-    const count = Math.round(Math.min(2800, this.mapSize * .85 * density));
+    const quality = this.config.clientSettings?.graphicsQuality || 'medium';
+    const resourceCap = quality === 'high' ? 980 : quality === 'low' ? 440 : 680;
+    const count = Math.round(Math.min(resourceCap, this.mapSize * .22 * density));
     for (let i = 0; i < count; i++) {
       const x = (rand() - .5) * this.mapSize * .9, z = (rand() - .5) * this.mapSize * .9;
       if (this.terrain.isWater(x, z)) continue;
@@ -92,33 +128,38 @@ export class World {
     }
 
     // Small decorative stones and shrubs; distant scenery is not simulated as an agent.
-    for (let i = 0; i < Math.round(Math.min(900, this.mapSize * .34 * Number(this.terrain.forestDensity || 1))); i++) {
+    const decorCap = quality === 'high' ? 380 : quality === 'low' ? 110 : 220;
+    for (let i = 0; i < Math.round(Math.min(decorCap, this.mapSize * .10 * Number(this.terrain.forestDensity || 1))); i++) {
       const x = (rand() - .5) * this.mapSize * .94, z = (rand() - .5) * this.mapSize * .94;
       if (this.terrain.isWater(x, z)) continue;
       const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(.2 + rand() * .28, 0), new THREE.MeshStandardMaterial({ color: rand() > .5 ? 0x566c43 : 0x778354, roughness: 1 }));
-      bush.scale.y = .65; bush.position.set(x, this.terrain.getHeight(x, z) + .18, z); bush.castShadow = true; this.scene.add(bush); this.decor.push(bush);
+      bush.scale.y = .65; bush.position.set(x, this.terrain.getHeight(x, z) + .18, z); bush.castShadow = false; bush.receiveShadow = false; this.scene.add(bush); this.decor.push(bush);
     }
   }
 
   createBuilding(type, x, z, side = 'player', complete = true, factionId = null) {
     const def = BUILDINGS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
-    const color = FACTIONS[identity]?.color ?? (side === 'enemy' ? this.enemyColor : this.playerColor);
+    const color = side === 'enemy' ? (this.opponentByFaction.get(identity)?.color ?? this.enemyColor) : this.playerColor;
     const mesh = makeBuilding(type, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     mesh.rotation.y = 0;
+    if (!complete) mesh.scale.set(.34, .16, .34);
     this.scene.add(mesh);
     const b = {
       id: this.nextId++, type, faction: side, factionId: identity,
       x, z, radius: def.size * .62, mesh, hp: def.hp, maxHp: def.hp, complete,
-      progress: complete ? 1 : 0, buildTime: def.buildTime, selected: false, queue: [], attackTimer: 0
+      progress: complete ? 1 : 0, buildTime: def.buildTime, selected: false, queue: [], attackTimer: 0,
+      builderIds: new Set(), scaffold: null, serviceTimer: 0
     };
+    if (!complete) b.scaffold = this.createScaffold(b);
     mesh.userData.entity = b;
     mesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    b.healthBar = addHealthBar(this.scene, mesh, side === 'enemy' ? 0xb66a5d : 0x8caf87);
+    b.healthBar = addHealthBar(this.scene, mesh, color);
     b.healthBar.position.set(x, this.terrain.getHeight(x, z) + (type === 'town' ? 8.8 : type === 'barracks' ? 5.0 : 4.4), z);
     b.healthBar.visible = false;
     this.buildings.push(b);
+    if (complete && type === 'livestock') this.createAnimalsForBuilding(b);
     return b;
   }
 
@@ -152,20 +193,21 @@ export class World {
   createUnit(type, x, z, side = 'player', factionId = null) {
     const def = UNITS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
-    const color = FACTIONS[identity]?.color ?? (side === 'enemy' ? this.enemyColor : this.playerColor);
+    const color = side === 'enemy' ? (this.opponentByFaction.get(identity)?.color ?? this.enemyColor) : this.playerColor;
     const mesh = makeUnit(type, side, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
-    const spawn = this.findFreeSpawn(x, z, type === 'worker' ? .64 : .72);
+    const radius = type === 'worker' ? .64 : (UNITS[type]?.role === 'cavalry' ? 1.05 : .72);
+    const spawn = this.findFreeSpawn(x, z, radius);
     x = spawn.x; z = spawn.z;
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     this.scene.add(mesh);
     const u = {
       id: this.nextId++, type, faction: side,
       factionId: identity,
-      x, z, radius: type === 'worker' ? .64 : .72, mesh, hp: def.hp, maxHp: def.hp, selected: false,
+      x, z, radius, mesh, hp: def.hp, maxHp: def.hp, selected: false,
       order: { type: 'idle' }, target: null, attackTimer: .35 + Math.random() * .25,
       moveTarget: null, buildTarget: null,
-      healthBar: addHealthBar(this.scene, mesh, side === 'enemy' ? 0xb66a5d : 0x8caf87),
-      alive: true, aiRole: 'guard', path: [], pathIndex: 0, homeBase: side === 'enemy' ? this.startByFaction.get(identity) || this.enemyStart : this.playerStart
+      healthBar: addHealthBar(this.scene, mesh, color),
+      alive: true, aiRole: 'guard', aiDifficulty: side === 'enemy' ? (this.opponentByFaction.get(identity)?.difficulty || 'normal') : null, path: [], pathIndex: 0, workPhase: Math.random() * 6, homeBase: side === 'enemy' ? this.startByFaction.get(identity) || this.enemyStart : this.playerStart
     };
     u.healthBar.visible = false;
     mesh.userData.entity = u;
@@ -176,22 +218,26 @@ export class World {
   createStartingSettlement() {
     const { x, z } = this.playerStart;
     this.createBuilding('town', x, z, 'player', true);
+    this.createBuilding('house', x - 13, z - 3, 'player', true);
+    this.createBuilding('farm', x - 16, z + 10, 'player', true);
+    this.createBuilding('barracks', x - 15, z - 11, 'player', true);
     [[-7, 5], [-8, -5], [-4, 9], [4, 8], [-9, 1]].forEach(([dx, dz]) => this.createUnit('worker', x + dx, z + dz));
-    this.createUnit('swordsman', x + 8, z + 2);
-    this.createUnit('swordsman', x + 10, z + 5);
-    this.createUnit('spearman', x + 8, z - 4);
-    this.createUnit('archer', x + 13, z - 1);
-    this.createUnit('archer', x + 14, z + 4);
-    this.createBuilding('house', x - 12, z - 2, 'player', true);
-    this.createBuilding('farm', x - 15, z + 9, 'player', true);
-    this.createBuilding('barracks', x - 14, z - 10, 'player', true);
+    if (this.startArmy) {
+      this.createUnit('swordsman', x + 8, z + 2);
+      this.createUnit('swordsman', x + 10, z + 5);
+      this.createUnit('spearman', x + 8, z - 4);
+      this.createUnit('archer', x + 13, z - 1);
+      this.createUnit('archer', x + 14, z + 4);
+    }
     const workers = this.units.filter(u => u.faction === 'player' && u.type === 'worker');
     const wood = this.findResource('wood', x - 32, z + 16);
     const food = this.findResource('food', x - 23, z - 18);
     const stone = this.findResource('stone', x - 39, z - 4);
+    const farm = this.buildings.find(b => b.faction === 'player' && b.type === 'farm');
     if (workers[0] && wood) workers[0].order = { type: 'gather', target: wood };
     if (workers[1] && food) workers[1].order = { type: 'gather', target: food };
     if (workers[2] && stone) workers[2].order = { type: 'gather', target: stone };
+    if (workers[3] && farm) workers[3].order = { type: 'farm', target: farm };
   }
 
   createEnemyCamp(start = this.enemyStart) {
@@ -200,15 +246,80 @@ export class World {
     this.createBuilding('house', x + 12, z - 2, 'enemy', true, factionId);
     this.createBuilding('farm', x + 15, z + 9, 'enemy', true, factionId);
     this.createBuilding('barracks', x + 14, z - 10, 'enemy', true, factionId);
-    for (let i = 0; i < 3; i++) this.createUnit('swordsman', x - 9 + i * 3, z - 9, 'enemy', factionId);
-    for (let i = 0; i < 2; i++) this.createUnit('spearman', x - 8 + i * 3, z - 15, 'enemy', factionId);
-    for (let i = 0; i < 2; i++) this.createUnit('archer', x - 3 + i * 3, z + 10, 'enemy', factionId);
+    if (this.startArmy) {
+      for (let i = 0; i < 3; i++) this.createUnit('swordsman', x - 9 + i * 3, z - 9, 'enemy', factionId);
+      for (let i = 0; i < 2; i++) this.createUnit('spearman', x - 8 + i * 3, z - 15, 'enemy', factionId);
+      for (let i = 0; i < 2; i++) this.createUnit('archer', x - 3 + i * 3, z + 10, 'enemy', factionId);
+    }
     const w1 = this.createUnit('worker', x + 5, z + 7, 'enemy', factionId);
     const w2 = this.createUnit('worker', x + 7, z + 10, 'enemy', factionId);
     const wood = this.findResource('wood', x + 33, z + 17);
     const food = this.findResource('food', x + 23, z - 18);
+    const farm = this.buildings.find(b => b.faction === 'enemy' && b.factionId === factionId && b.type === 'farm');
     if (wood) w1.order = { type: 'gather', target: wood };
-    if (food) w2.order = { type: 'gather', target: food };
+    if (farm) w2.order = { type: 'farm', target: farm };
+  }
+
+  createScaffold(building) {
+    const group = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x795637, roughness: .95 });
+    const h = Math.max(2.2, Math.min(7, BUILDINGS[building.type].size * .9));
+    const w = Math.max(2.0, BUILDINGS[building.type].size * .58);
+    const poleGeo = new THREE.BoxGeometry(.14, h, .14);
+    const railGeo = new THREE.BoxGeometry(w * 2, .12, .12);
+    for (const x of [-w, w]) for (const z of [-w, w]) {
+      const pole = new THREE.Mesh(poleGeo, wood); pole.position.set(x, h / 2, z); pole.castShadow = true; group.add(pole);
+    }
+    for (const y of [.35, .68, .98]) for (const z of [-w, w]) {
+      const rail = new THREE.Mesh(railGeo, wood); rail.position.set(0, h * y, z); group.add(rail);
+    }
+    group.position.set(building.x, this.terrain.getHeight(building.x, building.z), building.z);
+    group.userData.isScaffold = true;
+    this.scene.add(group);
+    return group;
+  }
+
+  createAnimalsForBuilding(building) {
+    if (building.animalsCreated) return;
+    building.animalsCreated = true;
+    const kinds = ['cow', 'cow', 'sheep', 'sheep', 'pig', 'chicken', 'chicken'];
+    kinds.forEach((kind, index) => {
+      const angle = index * Math.PI * (3 - Math.sqrt(5));
+      const radius = 6 + (index % 3) * 1.4;
+      const x = building.x + Math.cos(angle) * radius;
+      const z = building.z + Math.sin(angle) * radius;
+      if (this.terrain.isWater(x, z)) return;
+      const mesh = makeAnimal(kind);
+      mesh.position.set(x, this.terrain.getHeight(x, z), z);
+      mesh.scale.setScalar(kind === 'chicken' ? .75 : 1);
+      this.scene.add(mesh);
+      this.animals.push({ id: this.nextId++, kind, home: building, x, z, mesh, phase: index * 1.7, target: null, timer: 1 + index * .3 });
+    });
+  }
+
+  updateAnimals(dt) {
+    for (const animal of this.animals) {
+      animal.timer -= dt;
+      if (animal.timer <= 0 || !animal.target) {
+        const angle = animal.phase + (Math.random() - .5) * 2.5;
+        const radius = 4 + Math.random() * 5;
+        const tx = animal.home.x + Math.cos(angle) * radius;
+        const tz = animal.home.z + Math.sin(angle) * radius;
+        animal.target = this.terrain.nearestWalkable(tx, tz);
+        animal.timer = 3 + Math.random() * 5;
+      }
+      const dx = animal.target.x - animal.x, dz = animal.target.z - animal.z;
+      const d = Math.hypot(dx, dz);
+      if (d > .3) {
+        const step = Math.min(d, dt * (animal.kind === 'chicken' ? 1.1 : .55));
+        animal.x += dx / d * step; animal.z += dz / d * step;
+        animal.mesh.rotation.y = Math.atan2(dx, dz);
+      }
+      animal.mesh.position.set(animal.x, this.terrain.getHeight(animal.x, animal.z), animal.z);
+      const parts = animal.mesh.userData.animParts;
+      if (parts?.legs) parts.legs.forEach((leg, i) => { leg.rotation.x = Math.sin(this.nextId * .1 + animal.phase + i * 1.8) * (d > .3 ? .18 : .025); });
+      animal.phase += dt * (d > .3 ? 2 : .35);
+    }
   }
 
   findResource(kind, x, z) {
@@ -221,6 +332,8 @@ export class World {
   disposeBuilding(building) {
     this.scene.remove(building.mesh);
     this.scene.remove(building.healthBar);
+    if (building.scaffold) this.scene.remove(building.scaffold);
+    if (building.type === 'livestock') { for (const a of this.animals.filter(x => x.home === building)) { this.scene.remove(a.mesh); } this.animals = this.animals.filter(x => x.home !== building); }
     this.buildings = this.buildings.filter(b => b !== building);
   }
 
@@ -260,7 +373,7 @@ export class World {
 
   updateHealth(entity) {
     if (entity.healthBar) {
-      const ratio = Math.max(0, entity.hp / entity.maxHp);
+      const ratio = entity.complete === false ? Math.max(0, entity.progress || 0) : Math.max(0, entity.hp / entity.maxHp);
       entity.healthBar.userData.fill.scale.x = ratio;
       entity.healthBar.userData.fill.position.x = -(1 - ratio) * .86;
       entity.healthBar.visible = entity.selected || ratio < .999;
