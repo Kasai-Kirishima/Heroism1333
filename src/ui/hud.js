@@ -1,0 +1,119 @@
+import { RESOURCES, BUILDINGS, UNITS, FACTIONS } from '../data/catalog.js';
+
+const fmt = n => Math.floor(n).toLocaleString('ru-RU');
+
+export class HUD {
+  constructor(game) {
+    this.game=game;
+    this.resources=document.getElementById('resource-strip');
+    this.selection=document.getElementById('selection-panel');
+    this.commands=document.getElementById('command-buttons');
+    this.commandTitle=document.getElementById('command-title');
+    this.status=document.getElementById('status-message');
+    this.toastStack=document.getElementById('toast-stack');
+    this.minimap=document.getElementById('minimap');
+    this.ctx=this.minimap.getContext('2d');
+    document.getElementById('pause-button').addEventListener('click',()=>game.togglePause());
+    document.getElementById('speed-button').addEventListener('click',()=>game.cycleSpeed());
+    document.getElementById('help-button').addEventListener('click',()=>document.getElementById('help-popover').classList.toggle('hidden'));
+    document.getElementById('close-help').addEventListener('click',()=>document.getElementById('help-popover').classList.add('hidden'));
+    this.commands.addEventListener('click',e=>{
+      const button=e.target.closest('[data-action]');if(!button||button.disabled)return;
+      const action=button.dataset.action;const arg=button.dataset.arg;
+      if(action==='build')game.beginBuild(arg);
+      if(action==='train')game.trainUnit(arg);
+      if(action==='train-worker')game.trainUnit('worker');
+      if(action==='train-cancel'){const b=game.selection.find(e=>game.world.buildings.includes(e)&&e.type==='barracks');if(b&&b.queue.length){const q=b.queue.pop();const cost=UNITS[q.type].cost;for(const [k,v] of Object.entries(cost))game.resources[k]+=v;}}
+      if(action==='move')game.commandMove();
+      if(action==='hold')game.commandHold();
+      if(action==='gather')game.commandGatherClosest();
+      if(action==='select-town')game.selectTown();
+    });
+    this.renderResources();this.renderSelection();this.renderCommands();
+  }
+  setStatus(message){this.status.textContent=message;}
+  toast(message){
+    const node=document.createElement('div');node.className='toast';node.textContent=message;this.toastStack.appendChild(node);
+    setTimeout(()=>node.remove(),2600);
+  }
+  renderResources(){
+    this.resources.innerHTML=Object.entries(RESOURCES).map(([key,r])=>`<div class="resource"><span class="resource-icon">${r.icon}</span><span class="resource-info"><strong id="res-${key}">${fmt(this.game.resources[key])}</strong><small>${r.label}</small></span></div>`).join('')+`<div class="resource"><span class="resource-icon">👥</span><span class="resource-info"><strong id="res-pop">0/0</strong><small>Население</small></span></div>`;
+  }
+  updateResources(){
+    for(const key of Object.keys(RESOURCES)){const el=document.getElementById(`res-${key}`);if(el)el.textContent=fmt(this.game.resources[key]);}
+    const p=document.getElementById('res-pop');if(p)p.textContent=`${this.game.population()}/${this.game.populationCap()}`;
+    document.getElementById('season-label').textContent=`${this.game.season} · ${this.game.year}`;
+    document.getElementById('world-clock').textContent=`ДЕНЬ ${this.game.day} · ${this.game.clockLabel()}`;
+    document.getElementById('pause-button').textContent=this.game.paused?'▶':'Ⅱ';
+    document.getElementById('speed-button').textContent=`×${this.game.speed}`;
+  }
+  renderSelection(){
+    const list=this.game.selection;
+    if(!list.length){
+      this.selection.innerHTML='<div class="selection-empty"><div class="selection-emblem">✥</div><div><strong>Ничего не выбрано</strong><span>Выберите жителя, отряд или здание</span></div></div>';
+      return;
+    }
+    if(list.length>1){
+      const units=list.filter(e=>this.game.world.units.includes(e));
+      const hp=units.reduce((a,u)=>a+u.hp,0),max=units.reduce((a,u)=>a+u.maxHp,0);
+      this.selection.innerHTML=`<div class="selected-card"><div class="selected-portrait">⚔</div><div class="selected-details"><h3>Группа: ${list.length}</h3><div class="role">${units.length} боевых/рабочих юнитов в выделении</div><div class="statline"><i style="width:${max?hp/max*100:100}%"></i></div><div class="stat-caption"><span>Суммарное здоровье</span><span>${Math.ceil(hp)} / ${max}</span></div></div></div>`;return;
+    }
+    const e=list[0];
+    if(this.game.world.units.includes(e)){
+      const d=UNITS[e.type];const hp=Math.max(0,e.hp/e.maxHp*100);
+      const faction=FACTIONS[e.faction==='enemy'?'france':'england'].name;
+      const task=e.order?.type==='gather'?'Добыча ресурсов':e.order?.type==='move'?'Перемещение':e.order?.type==='attack'?'Атака цели':e.order?.type==='build'?'Строительство':'Ожидание приказа';
+      this.selection.innerHTML=`<div class="selected-card"><div class="selected-portrait">${d.icon}</div><div class="selected-details"><h3>${d.name}</h3><div class="role">${faction} · ${task}</div><div class="statline"><i style="width:${hp}%"></i></div><div class="stat-caption"><span>Здоровье</span><span>${Math.max(0,Math.ceil(e.hp))} / ${e.maxHp}</span></div></div></div>`;
+    }else{
+      const d=BUILDINGS[e.type];const hp=Math.max(0,e.hp/e.maxHp*100);const pct=Math.floor(e.progress*100);
+      const state=e.complete?'Действует':`Строительство · ${pct}%`;
+      const faction=FACTIONS[e.faction==='enemy'?'france':'england'].name;
+      this.selection.innerHTML=`<div class="selected-card"><div class="selected-portrait">${d.icon}</div><div class="selected-details"><h3>${d.name}</h3><div class="role">${faction} · ${state}</div><div class="statline"><i style="width:${e.complete?hp:pct}%"></i></div><div class="stat-caption"><span>${e.complete?'Прочность':'Готовность'}</span><span>${e.complete?`${Math.ceil(e.hp)} / ${e.maxHp}`:`${pct}%`}</span></div></div></div>`;
+    }
+  }
+  renderCommands(){
+    const list=this.game.selection;let html='';
+    if(list.length===1&&this.game.world.buildings.includes(list[0])){
+      const b=list[0];
+      if(b.faction==='player'&&b.type==='barracks'&&b.complete){
+        this.commandTitle.textContent='Казармы · набор войск';
+        for(const type of ['swordsman','spearman','archer']){
+          const d=UNITS[type];html+=this.button(d.icon,d.name,this.costText(d.cost),'train',type,this.game.canAfford(d.cost));
+        }
+        if(b.queue.length)html+=this.button('⏳',`Очередь: ${b.queue.length}`,'Нажмите для отмены','train-cancel','',true);
+      }else{
+        this.commandTitle.textContent=b.type==='town'?'Центр поселения':BUILDINGS[b.type].name;
+        if(b.faction==='player'){
+          if(b.type==='town')html+=this.button('👥','Нанять рабочего','35 пищи','train-worker','',this.game.resources.food>=35&&this.game.population()+this.game.populationInQueue()<this.game.populationCap());
+          html+=this.button('⌖','К центру','Переместить камеру','select-town','',true);
+        }
+      }
+    }else if(list.length&&list.some(e=>this.game.world.units.includes(e))){
+      const canCommand=list.every(e=>e.faction==='player');
+      this.commandTitle.textContent=canCommand?(list.length>1?'Команды отряда':'Приказы подразделения'):'Сведения о подразделении';
+      if(canCommand){
+        html+=this.button('➤','Переместить','Указать точку на карте','move','',true);
+        html+=this.button('⚑','Удерживать','Остановить движение','hold','',true);
+        if(list.some(e=>e.type==='worker'))html+=this.button('🪓','Добывать','Найти ближайший ресурс','gather','',true);
+      }
+    }else{
+      this.commandTitle.textContent='Развитие поселения';
+      html+=this.button('🏠','Дом',this.costText(BUILDINGS.house.cost),'build','house',this.game.canAfford(BUILDINGS.house.cost));
+      html+=this.button('🌾','Ферма',this.costText(BUILDINGS.farm.cost),'build','farm',this.game.canAfford(BUILDINGS.farm.cost));
+      html+=this.button('⚔️','Казармы',this.costText(BUILDINGS.barracks.cost),'build','barracks',this.game.canAfford(BUILDINGS.barracks.cost));
+      html+=this.button('📦','Склад',this.costText(BUILDINGS.storehouse.cost),'build','storehouse',this.game.canAfford(BUILDINGS.storehouse.cost));
+    }
+    this.commands.innerHTML=html;
+  }
+  button(icon,name,cost,action,arg,enabled){return `<button class="command-button" data-action="${action}" data-arg="${arg}" ${enabled?'':'disabled'}><span class="cmd-icon">${icon}</span><span class="cmd-name">${name}</span><span class="cmd-cost">${cost}</span></button>`;}
+  costText(cost){const parts=Object.entries(cost||{}).map(([k,v])=>`${v} ${({food:'🌾',wood:'🪵',stone:'🪨',gold:'🪙'})[k]}`);return parts.join(' · ')||'Бесплатно';}
+  updateMinimap(){
+    const c=this.ctx,w=this.minimap.width,h=this.minimap.height;c.clearRect(0,0,w,h);c.fillStyle='#536b4c';c.fillRect(0,0,w,h);
+    c.fillStyle='#71856a';for(let i=0;i<90;i++){const x=(i*37)%w,y=(i*59)%h;c.fillRect(x,y,2,2);}
+    const map=(x,z)=>({x:w/2+x/150*w,y:h/2+z/150*h});
+    c.fillStyle='#315942';for(const n of this.game.world.resources){const p=map(n.x,n.z);c.fillRect(p.x-1,p.y-1,2.5,2.5);}
+    for(const b of this.game.world.buildings){const p=map(b.x,b.z);c.fillStyle=b.faction==='enemy'?'#c87966':'#dfc38e';c.fillRect(p.x-2.5,p.y-2.5,5,5);}
+    for(const u of this.game.world.units){const p=map(u.x,u.z);c.fillStyle=u.faction==='enemy'?'#ed7866':'#b8d2c1';c.fillRect(p.x-1,p.y-1,2,2);}
+    const cp=map(this.game.cameraTarget.x,this.game.cameraTarget.z);c.strokeStyle='#f4e6c3';c.lineWidth=1;c.strokeRect(cp.x-8,cp.y-6,16,12);
+  }
+}
