@@ -5,7 +5,7 @@ export class FogOfWar {
     this.scene = scene;
     this.terrain = terrain;
     this.world = world;
-    this.resolution = Math.min(220, Math.max(72, Math.ceil(terrain.size / 18)));
+    this.resolution = Math.min(360, Math.max(128, Math.ceil(terrain.size / 8)));
     this.cell = terrain.size / this.resolution;
     this.state = new Uint8Array(this.resolution * this.resolution); // 0 unknown, 1 explored, 2 visible
     this.lastSources = [];
@@ -99,7 +99,8 @@ export class FogOfWar {
   updateAlpha() {
     const colors = this.mesh.geometry.attributes.color;
     for (let i = 0; i < this.state.length; i++) {
-      const alpha = this.state[i] === 2 ? 0 : this.state[i] === 1 ? .58 : .94;
+      // Explored terrain remains fully visible; only never-visited cells stay covered.
+      const alpha = this.state[i] === 0 ? .97 : 0;
       const start = i * 4 * 4;
       colors.array[start+3] = alpha;
       colors.array[start+7] = alpha;
@@ -133,15 +134,17 @@ export class FogOfWar {
   }
 
   drawMinimap(ctx, width, height) {
-    const image = ctx.createImageData(width, height);
+    // Preserve the terrain already drawn by the HUD and replace only unknown pixels.
+    const r = this.resolution;
+    const image = ctx.getImageData(0, 0, width, height);
+    const pixels = image.data;
     for (let y = 0; y < height; y++) {
-      const iz = Math.min(this.resolution - 1, Math.floor(y / height * this.resolution));
+      const iz = Math.min(r - 1, Math.floor(y / height * r));
       for (let x = 0; x < width; x++) {
-        const ix = Math.min(this.resolution - 1, Math.floor(x / width * this.resolution));
-        const state = this.state[iz * this.resolution + ix];
-        const k = (y * width + x) * 4;
-        image.data[k] = 4; image.data[k+1] = 7; image.data[k+2] = 10;
-        image.data[k+3] = state === 2 ? 0 : state === 1 ? 142 : 238;
+        const ix = Math.min(r - 1, Math.floor(x / width * r));
+        if (this.state[iz * r + ix] !== 0) continue;
+        const p = (y * width + x) * 4;
+        pixels[p] = 4; pixels[p + 1] = 7; pixels[p + 2] = 10; pixels[p + 3] = 255;
       }
     }
     ctx.putImageData(image, 0, 0);

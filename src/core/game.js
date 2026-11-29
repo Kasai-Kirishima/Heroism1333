@@ -170,11 +170,30 @@ export class Game {
     const def = UNITS[u.type];
     const targetRadius = target.radius ?? .8;
     const slotAngle = (u.id * GOLDEN_ANGLE) % (Math.PI * 2);
-    const slotDistance = Math.max(targetRadius + .7, def.range > 3 ? def.range * .76 : targetRadius + def.range * .48);
+    const slotDistance = Math.max(targetRadius + (u.radius ?? .72) + .24, def.range > 3 ? def.range * .76 : targetRadius + def.range * .48);
     const tx = target.x + Math.cos(slotAngle) * slotDistance;
     const tz = target.z + Math.sin(slotAngle) * slotDistance;
     const d = Math.hypot(tx - u.x, tz - u.z);
     if (d > .65) this.moveTowards(u, tx, tz, dt, .55);
+  }
+
+  canOccupyUnitPosition(unit, x, z) {
+    if (!this.terrain.isWalkable(x, z)) return false;
+    const unitRadius = unit.radius ?? .72;
+    // Buildings are solid obstacles for every unit, including friendly units.
+    for (const building of this.world.buildings) {
+      const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
+      const dx = x - building.x, dz = z - building.z;
+      if (dx * dx + dz * dz < minDistance * minDistance) return false;
+    }
+    // Units physically occupy space; neither side can pass through another soldier.
+    for (const other of this.world.units) {
+      if (other === unit || !other.alive) continue;
+      const minDistance = unitRadius + (other.radius ?? .72) + .14;
+      const dx = x - other.x, dz = z - other.z;
+      if (dx * dx + dz * dz < minDistance * minDistance) return false;
+    }
+    return true;
   }
 
   moveTowards(u, tx, tz, dt, stopDistance = .5) {
@@ -182,31 +201,24 @@ export class Game {
     if (d <= stopDistance) return;
     const step = Math.min(d - stopDistance, UNITS[u.type].speed * dt);
     const ux = dx / d, uz = dz / d;
-    const candidate = (x, z) => {
-      if (!this.terrain.isWalkable(x, z)) return false;
-      return Math.abs(this.terrain.getHeight(x, z) - this.terrain.getHeight(u.x, u.z)) < 1.55;
-    };
+    const baseHeight = this.terrain.getHeight(u.x, u.z);
+    const candidate = (x, z) => this.canOccupyUnitPosition(u, x, z)
+      && Math.abs(this.terrain.getHeight(x, z) - baseHeight) < 1.55;
     let nx = u.x + ux * step, nz = u.z + uz * step;
     if (!candidate(nx, nz)) {
-      // Try side-stepping around water, steep slopes and blocked cells rather than freezing at the obstacle.
-      const angles = [Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI * .75, -Math.PI * .75, Math.PI];
+      // Side-step around solid buildings, other units, water and steep terrain.
+      const angles = [Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, Math.PI * .75, -Math.PI * .75, Math.PI];
       let best = null, score = Infinity;
       for (const a of angles) {
         const ca = Math.cos(a), sa = Math.sin(a);
         const px = u.x + (ux * ca - uz * sa) * step;
         const pz = u.z + (ux * sa + uz * ca) * step;
         if (!candidate(px, pz)) continue;
-        const s = Math.hypot(tx - px, tz - pz) + Math.abs(this.terrain.getHeight(px, pz) - this.terrain.getHeight(u.x, u.z)) * 1.4;
+        const s = Math.hypot(tx - px, tz - pz) + Math.abs(this.terrain.getHeight(px, pz) - baseHeight) * 1.4;
         if (s < score) { score = s; best = { x: px, z: pz }; }
       }
       if (!best) return;
       nx = best.x; nz = best.z;
-    }
-    // Gentle separation keeps melee troops from occupying the same point.
-    for (const other of this.world.units) {
-      if (other === u || other.faction !== u.faction) continue;
-      const ox = nx - other.x, oz = nz - other.z, od = Math.hypot(ox, oz);
-      if (od > 0 && od < 1.05) { nx += ox / od * .12; nz += oz / od * .12; }
     }
     if (candidate(nx, nz)) {
       u.x = nx; u.z = nz;
@@ -465,19 +477,39 @@ export class Game {
 
   validBuildPosition(type, x, z) {
     const size = BUILDINGS[type].size;
-    if (Math.abs(x) > this.mapSize / 2 - 12 || Math.abs(z) > this.mapSize / 2 - 12 || this.terrain.isWater(x, z)) return false;
+    this.buildInvalidReason = '';
+    if (Math.abs(x) > this.mapSize / 2 - 12 || Math.abs(z) > this.mapSize / 2 - 12 || this.terrain.isWater(x, z)) {
+      this.buildInvalidReason = 'Здесь нельзя строить: вода или край карты.';
+      return false;
+    }
     const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     const inTownRadius = town && Math.hypot(town.x - x, town.z - z) < Math.min(78, this.mapSize * .29);
     const nearBuilding = this.world.buildings.some(b => b.faction === 'player' && Math.hypot(b.x - x, b.z - z) < 43);
-    if (!inTownRadius && !nearBuilding) return false;
+    if (!inTownRadius && !nearBuilding) {
+      this.buildInvalidReason = 'Слишком далеко от поселения.';
+      return false;
+    }
     const blockedByBuilding = this.world.buildings.some(b => Math.hypot(b.x - x, b.z - z) < (size + BUILDINGS[b.type].size) * .62 + 2.0);
+    const blockedByUnit = this.world.units.some(u => Math.hypot(u.x - x, u.z - z) < size * .62 + (u.radius ?? .72) + .35);
     const blockedByResource = this.world.resources.some(n => n.mesh.visible && n.amount > 0 && Math.hypot(n.x - x, n.z - z) < size * .62 + n.radius);
-    const slope = Math.abs(this.terrain.getHeight(x + size * .45, z) - this.terrain.getHeight(x - size * .45, z));
-    return !blockedByBuilding && !blockedByResource && slope < 1.6;
+    if (blockedByBuilding || blockedByUnit || blockedByResource) {
+      this.buildInvalidReason = 'Место занято: освободите площадку.';
+      return false;
+    }
+
+    const footprint = this.terrain.getFootprintStats(x, z, size * .52, this.ghostRotation, 4);
+    // A maximum height difference of 0.85 m across the whole footprint keeps
+    // foundations level. Check all corners and inner samples in the rotated plot.
+    if (footprint.blocked || footprint.heightRange > 0.85) {
+      this.buildInvalidReason = 'Нельзя строить: нужна ровная площадка.';
+      return false;
+    }
+    return true;
   }
 
   placeGhost() {
-    if (!this.ghost || !this.ghostValid) return;
+    if (!this.ghost) return;
+    if (!this.ghostValid) { this.hud.toast(this.buildInvalidReason || 'Нельзя строить на этом месте.'); return; }
     const type = this.ghostType, p = this.ghost.position.clone(), x = p.x, z = p.z;
     if (!this.spend(BUILDINGS[type].cost)) { this.hud.toast('Недостаточно ресурсов.'); return; }
     const b = this.world.placeBuilding(type, x, z, 'player'); b.mesh.rotation.y = this.ghostRotation; this.select([b]);

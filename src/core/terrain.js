@@ -254,6 +254,30 @@ export class Terrain {
     return { x: THREE.MathUtils.clamp(x, -this.half + 8, this.half - 8), z: THREE.MathUtils.clamp(z, -this.half + 8, this.half - 8) };
   }
 
+  getFootprintStats(x, z, halfExtent, rotation = 0, samples = 4) {
+    const cosine = Math.cos(rotation), sine = Math.sin(rotation);
+    let minHeight = Infinity, maxHeight = -Infinity;
+    let blocked = false;
+    const count = Math.max(2, Math.floor(samples));
+
+    // Sample the entire rotated building footprint, not only one axis through
+    // its centre. A single steep corner or water tile invalidates placement.
+    for (let iz = 0; iz <= count; iz++) {
+      const localZ = ((iz / count) * 2 - 1) * halfExtent * 0.9;
+      for (let ix = 0; ix <= count; ix++) {
+        const localX = ((ix / count) * 2 - 1) * halfExtent * 0.9;
+        const px = x + localX * cosine - localZ * sine;
+        const pz = z + localX * sine + localZ * cosine;
+        if (!this.isWalkable(px, pz)) blocked = true;
+        const height = this.getHeight(px, pz);
+        minHeight = Math.min(minHeight, height);
+        maxHeight = Math.max(maxHeight, height);
+      }
+    }
+
+    return { minHeight, maxHeight, heightRange: maxHeight - minHeight, blocked };
+  }
+
   exportData() {
     return {
       title: 'Heroism 1333 custom map', version: 2, size: this.size, seed: this.seed,

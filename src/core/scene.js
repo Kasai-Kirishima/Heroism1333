@@ -35,11 +35,8 @@ export function createScene(viewport, config = {}) {
   scene.add(sun);
 
   const terrain = new Terrain(scene, config);
-  const grid = new THREE.GridHelper(terrain.size, Math.max(80, Math.min(260, Math.round(terrain.size / 12))), 0x9da78c, 0x89947b);
-  grid.position.y = .035;
-  grid.material.transparent = true;
-  grid.material.opacity = 0.06;
-  scene.add(grid);
+  // No editor/debug grid is rendered on the ground. Terrain coloration and relief
+  // provide orientation without the distracting square overlay.
 
   // Low-poly meadow tufts and natural surface variations.
   const rand = (() => { let a = (Number(config.seed) || 1333) >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();

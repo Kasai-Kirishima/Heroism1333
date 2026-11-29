@@ -40,16 +40,16 @@ export class Environment {
     this.focus = new THREE.Vector3();
     this.tempObject = new THREE.Object3D();
     this.dayColor = new THREE.Color(0x8b9d9b);
-    this.nightColor = new THREE.Color(0x172638);
+    this.nightColor = new THREE.Color(0x3c4e5c);
     this.dawnColor = new THREE.Color(0xc58a68);
     this.cloudColor = new THREE.Color(0x687b80);
     this.fogColor = new THREE.Color(0xaebbb7);
     this.snowColor = new THREE.Color(0xb4c1c8);
     this.warmSunColor = new THREE.Color(1, .67, .42);
     this.daySkyLight = new THREE.Color(0xdce9df);
-    this.nightSkyLight = new THREE.Color(0x52657f);
+    this.nightSkyLight = new THREE.Color(0x93a6b8);
     this.dayGroundLight = new THREE.Color(0x4a4634);
-    this.nightGroundLight = new THREE.Color(0x172437);
+    this.nightGroundLight = new THREE.Color(0x4b5957);
     this.cloudSunColor = new THREE.Color(.72, .79, .82);
     this.whiteSunColor = new THREE.Color(1, 1, 1);
     this.mixColor = new THREE.Color();
@@ -138,8 +138,8 @@ export class Environment {
     const twilight = Math.max(Math.exp(-Math.pow((hour - 6.1) / 1.7, 2)), Math.exp(-Math.pow((hour - 18.2) / 1.8, 2)));
     const weather = WEATHER[this.weather] || WEATHER.clear;
     const dayBase = season === 'Зима' ? 1.55 : 2.0;
-    this.sun.intensity = (.09 + daylight * dayBase + twilight * .42) * weather.sun;
-    this.hemi.intensity = (.36 + daylight * 1.4) * (weather.cloud || 1);
+    this.sun.intensity = (.30 + daylight * (dayBase * .92) + twilight * .34) * weather.sun;
+    this.hemi.intensity = (.82 + daylight * 1.16) * (weather.cloud || 1);
     this.hemi.color.copy(this.nightSkyLight).lerp(this.daySkyLight, daylight);
     this.hemi.groundColor.copy(this.nightGroundLight).lerp(this.dayGroundLight, daylight);
 

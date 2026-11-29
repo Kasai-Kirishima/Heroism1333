@@ -122,19 +122,46 @@ export class World {
     return b;
   }
 
+  findFreeSpawn(x, z, radius = .72) {
+    const origin = this.terrain.nearestWalkable(x, z);
+    const isFree = (px, pz) => {
+      if (!this.terrain.isWalkable(px, pz)) return false;
+      for (const b of this.buildings) {
+        const min = (b.radius ?? 2.2) * .9 + radius + .2;
+        if ((px - b.x) ** 2 + (pz - b.z) ** 2 < min * min) return false;
+      }
+      for (const u of this.units) {
+        const min = radius + (u.radius ?? .72) + .14;
+        if ((px - u.x) ** 2 + (pz - u.z) ** 2 < min * min) return false;
+      }
+      return true;
+    };
+    if (isFree(origin.x, origin.z)) return origin;
+    for (let ring = 2; ring <= 18; ring += 1.5) {
+      const samples = Math.max(12, Math.ceil(ring * 5));
+      for (let i = 0; i < samples; i++) {
+        const a = i / samples * Math.PI * 2;
+        const px = origin.x + Math.cos(a) * ring;
+        const pz = origin.z + Math.sin(a) * ring;
+        if (isFree(px, pz)) return { x: px, z: pz };
+      }
+    }
+    return origin;
+  }
+
   createUnit(type, x, z, side = 'player', factionId = null) {
     const def = UNITS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
     const color = FACTIONS[identity]?.color ?? (side === 'enemy' ? this.enemyColor : this.playerColor);
     const mesh = makeUnit(type, side, color);
-    const ground = this.terrain.nearestWalkable(x, z);
-    x = ground.x; z = ground.z;
+    const spawn = this.findFreeSpawn(x, z, type === 'worker' ? .64 : .72);
+    x = spawn.x; z = spawn.z;
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     this.scene.add(mesh);
     const u = {
       id: this.nextId++, type, faction: side,
       factionId: identity,
-      x, z, radius: .72, mesh, hp: def.hp, maxHp: def.hp, selected: false,
+      x, z, radius: type === 'worker' ? .64 : .72, mesh, hp: def.hp, maxHp: def.hp, selected: false,
       order: { type: 'idle' }, target: null, attackTimer: .35 + Math.random() * .25,
       moveTarget: null, buildTarget: null,
       healthBar: addHealthBar(this.scene, mesh, side === 'enemy' ? 0xb66a5d : 0x8caf87),
