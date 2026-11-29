@@ -53,7 +53,7 @@ export function makeBuilding(type, color = 0x9b8060) {
     const r = new THREE.Mesh(new THREE.ConeGeometry(3.0, 2.1, 4), roof); r.position.set(0, 6.25, 0); r.rotation.y = Math.PI / 4; r.castShadow = true; g.add(r);
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(.75, .9, 4.5, 8), wood); tower.position.set(2.25, 3.0, 1.8); tower.castShadow = true; g.add(tower);
     const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.8, 8), roof); towerRoof.position.set(2.25, 6.1, 1.8); g.add(towerRoof);
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(.08, 2.4, 1.25), mat(0x4b7187)); banner.position.set(2.25, 7.7, 1.8); g.add(banner);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(.08, 2.4, 1.25), mat(color)); banner.position.set(2.25, 7.7, 1.8); g.add(banner);
   } else if (type === 'house') {
     const base = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.25, 2.8), wood); base.position.y = 1.12; base.castShadow = true; base.receiveShadow = true; g.add(base);
     const r = new THREE.Mesh(new THREE.ConeGeometry(2.45, 2.05, 4), roof); r.rotation.y = Math.PI / 4; r.position.y = 3.25; r.castShadow = true; g.add(r);
@@ -77,10 +77,10 @@ export function makeBuilding(type, color = 0x9b8060) {
   return g;
 }
 
-export function makeUnit(type, faction = 'player') {
+export function makeUnit(type, faction = 'player', factionColor = null) {
   const g = new THREE.Group();
   const isEnemy = faction === 'enemy';
-  const cloth = mat(isEnemy ? 0x914e45 : type === 'worker' ? 0xb69a6a : 0x486c7b);
+  const cloth = mat(type === 'worker' ? (factionColor ?? 0xb69a6a) : (factionColor ?? (isEnemy ? 0x914e45 : 0x486c7b)));
   const leather = mat(0x604632), skin = mat(0xc79b75), metal = mat(type === 'worker' ? 0x87765e : 0xabb3ad, .55, .25);
   const body = new THREE.Mesh(new THREE.CylinderGeometry(.34, .43, 1.05, 7), cloth); body.position.y = .9; body.castShadow = true; g.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(.29, 9, 8), skin); head.position.y = 1.65; head.castShadow = true; g.add(head);

@@ -1,6 +1,7 @@
 import { RESOURCES, BUILDINGS, UNITS, FACTIONS } from '../data/catalog.js';
 
 const fmt = n => Math.floor(n).toLocaleString('ru-RU');
+const factionName = entity => FACTIONS[entity.factionId || (entity.faction === 'enemy' ? 'france' : 'england')]?.name || 'Неизвестная сторона';
 
 export class HUD {
   constructor(game) {
@@ -25,6 +26,7 @@ export class HUD {
       if(action==='train-worker')game.trainUnit('worker');
       if(action==='train-cancel'){const b=game.selection.find(e=>game.world.buildings.includes(e)&&e.type==='barracks');if(b&&b.queue.length){const q=b.queue.pop();const cost=UNITS[q.type].cost;for(const [k,v] of Object.entries(cost))game.resources[k]+=v;}}
       if(action==='move')game.commandMove();
+      if(action==='attack-move')game.commandAttackMove();
       if(action==='hold')game.commandHold();
       if(action==='gather')game.commandGatherClosest();
       if(action==='select-town')game.selectTown();
@@ -61,13 +63,13 @@ export class HUD {
     const e=list[0];
     if(this.game.world.units.includes(e)){
       const d=UNITS[e.type];const hp=Math.max(0,e.hp/e.maxHp*100);
-      const faction=FACTIONS[e.faction==='enemy'?'france':'england'].name;
-      const task=e.order?.type==='gather'?'Добыча ресурсов':e.order?.type==='move'?'Перемещение':e.order?.type==='attack'?'Атака цели':e.order?.type==='build'?'Строительство':'Ожидание приказа';
+      const faction=factionName(e);
+      const task=e.order?.type==='gather'?'Добыча ресурсов':e.order?.type==='move'?'Перемещение':e.order?.type==='attack'?'Атака цели':e.order?.type==='attackMove'?'Атака-марш':e.order?.type==='build'?'Строительство':'Ожидание приказа';
       this.selection.innerHTML=`<div class="selected-card"><div class="selected-portrait">${d.icon}</div><div class="selected-details"><h3>${d.name}</h3><div class="role">${faction} · ${task}</div><div class="statline"><i style="width:${hp}%"></i></div><div class="stat-caption"><span>Здоровье</span><span>${Math.max(0,Math.ceil(e.hp))} / ${e.maxHp}</span></div></div></div>`;
     }else{
       const d=BUILDINGS[e.type];const hp=Math.max(0,e.hp/e.maxHp*100);const pct=Math.floor(e.progress*100);
       const state=e.complete?'Действует':`Строительство · ${pct}%`;
-      const faction=FACTIONS[e.faction==='enemy'?'france':'england'].name;
+      const faction=factionName(e);
       this.selection.innerHTML=`<div class="selected-card"><div class="selected-portrait">${d.icon}</div><div class="selected-details"><h3>${d.name}</h3><div class="role">${faction} · ${state}</div><div class="statline"><i style="width:${e.complete?hp:pct}%"></i></div><div class="stat-caption"><span>${e.complete?'Прочность':'Готовность'}</span><span>${e.complete?`${Math.ceil(e.hp)} / ${e.maxHp}`:`${pct}%`}</span></div></div></div>`;
     }
   }
@@ -93,7 +95,8 @@ export class HUD {
       this.commandTitle.textContent=canCommand?(list.length>1?'Команды отряда':'Приказы подразделения'):'Сведения о подразделении';
       if(canCommand){
         html+=this.button('➤','Переместить','Указать точку на карте','move','',true);
-        html+=this.button('⚑','Удерживать','Остановить движение','hold','',true);
+        if(list.some(e=>e.type!=='worker'))html+=this.button('⚔','Атака-марш','Двигаться и атаковать врагов','attack-move','',true);
+        html+=this.button('⚑','Удерживать','Остановить отряд','hold','',true);
         if(list.some(e=>e.type==='worker'))html+=this.button('🪓','Добывать','Найти ближайший ресурс','gather','',true);
       }
     }else{
@@ -108,12 +111,16 @@ export class HUD {
   button(icon,name,cost,action,arg,enabled){return `<button class="command-button" data-action="${action}" data-arg="${arg}" ${enabled?'':'disabled'}><span class="cmd-icon">${icon}</span><span class="cmd-name">${name}</span><span class="cmd-cost">${cost}</span></button>`;}
   costText(cost){const parts=Object.entries(cost||{}).map(([k,v])=>`${v} ${({food:'🌾',wood:'🪵',stone:'🪨',gold:'🪙'})[k]}`);return parts.join(' · ')||'Бесплатно';}
   updateMinimap(){
-    const c=this.ctx,w=this.minimap.width,h=this.minimap.height;c.clearRect(0,0,w,h);c.fillStyle='#536b4c';c.fillRect(0,0,w,h);
-    c.fillStyle='#71856a';for(let i=0;i<90;i++){const x=(i*37)%w,y=(i*59)%h;c.fillRect(x,y,2,2);}
-    const map=(x,z)=>({x:w/2+x/150*w,y:h/2+z/150*h});
-    c.fillStyle='#315942';for(const n of this.game.world.resources){const p=map(n.x,n.z);c.fillRect(p.x-1,p.y-1,2.5,2.5);}
-    for(const b of this.game.world.buildings){const p=map(b.x,b.z);c.fillStyle=b.faction==='enemy'?'#c87966':'#dfc38e';c.fillRect(p.x-2.5,p.y-2.5,5,5);}
-    for(const u of this.game.world.units){const p=map(u.x,u.z);c.fillStyle=u.faction==='enemy'?'#ed7866':'#b8d2c1';c.fillRect(p.x-1,p.y-1,2,2);}
-    const cp=map(this.game.cameraTarget.x,this.game.cameraTarget.z);c.strokeStyle='#f4e6c3';c.lineWidth=1;c.strokeRect(cp.x-8,cp.y-6,16,12);
+    const c=this.ctx,w=this.minimap.width,h=this.minimap.height,mapSize=this.game.mapSize;
+    c.clearRect(0,0,w,h);c.fillStyle='#64724f';c.fillRect(0,0,w,h);
+    const map=(x,z)=>({x:w/2+x/mapSize*w,y:h/2+z/mapSize*h});
+    // Water bodies are plotted first so that the terrain and armies remain readable above them.
+    c.fillStyle='#477f88';
+    for(const body of this.game.terrain.waterBodies){const p=map(body.x,body.z);c.beginPath();c.ellipse(p.x,p.y,body.rx/mapSize*w,body.rz/mapSize*h,0,0,Math.PI*2);c.fill();}
+    c.fillStyle='#315942';
+    for(const n of this.game.world.resources){const p=map(n.x,n.z);c.fillRect(p.x-1,p.y-1,2.5,2.5);}
+    for(const b of this.game.world.buildings){const p=map(b.x,b.z);c.fillStyle=b.faction==='enemy'?'#d17868':'#e2c68e';c.fillRect(p.x-2.8,p.y-2.8,5.6,5.6);}
+    for(const u of this.game.world.units){const p=map(u.x,u.z);c.fillStyle=u.faction==='enemy'?'#f07c6a':'#c5e0cc';c.fillRect(p.x-1.2,p.y-1.2,2.4,2.4);}
+    const cp=map(this.game.cameraTarget.x,this.game.cameraTarget.z);c.strokeStyle='#f4e6c3';c.lineWidth=1;c.strokeRect(cp.x-9,cp.y-7,18,14);
   }
 }
