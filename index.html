@@ -20,38 +20,50 @@
 <body>
   <div id="start-screen" class="start-screen">
     <div class="start-backdrop"></div>
-    <div class="start-layout">
-      <header class="start-brand"><div class="start-sigil">H</div><div><div class="start-title">HEROISM <span>1333</span></div><div class="start-subtitle">СТРАТЕГИЯ. ЗЕМЛИ. ВОЙНА.</div></div></header>
-      <aside class="start-lore">
-        <div class="lore-map"><span class="lore-river"></span><i class="lore-hill hill-one"></i><i class="lore-hill hill-two"></i><b class="lore-marker marker-one">✦</b><b class="lore-marker marker-two">⚑</b></div>
-        <div class="lore-kicker">ХРОНИКИ 1333 ГОДА</div>
-        <h2>Ни одно<br>королевство<br><em>не вечно.</em></h2>
-        <p>Каждый лес станет ресурсом. Каждая дорога — путём армии. Каждая крепость — рубежом, который предстоит удержать.</p>
-      </aside>
+    <div class="start-layout start-layout-single">
+      <header class="start-brand"><div class="start-sigil">H</div><div><div class="start-title">HEROISM <span>1333</span></div><div class="start-subtitle">НОВАЯ ПАРТИЯ</div></div></header>
       <section class="start-card">
-        <div class="start-kicker">СРЕДНЕВЕКОВАЯ СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
-        <h1>Судьба королевств<br><em>в твоих руках</em></h1>
-        <p class="start-description">Основывай поселения, развивай хозяйство, собирай войска и веди армии через холмы и реки.</p>
-        <div class="start-settings">
-          <label>ТВОЯ ФРАКЦИЯ<select id="faction-select"></select></label>
-          <label>ПРОТИВНИК<select id="enemy-faction-select"></select></label>
-          <div class="start-faction-description" id="faction-description">Лучники и дальняя стрельба · Сильная стрельба и надёжное ополчение.</div>
-          <div class="start-setting-row">
-            <label>РАЗМЕР КАРТЫ<select id="map-size-select"><option value="300">Большая · 300×300</option><option value="420" selected>Огромная · 420×420</option><option value="600">Гигантская · 600×600</option></select></label>
-            <label>СИД КАРТЫ<input id="map-seed-input" type="number" min="1" max="99999999" value="1333"></label>
+        <div id="party-main-panel">
+          <div class="start-kicker">СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
+          <h1>HEROISM <em>1333</em></h1>
+          <div class="start-settings">
+            <label>ВАША ФРАКЦИЯ<select id="faction-select"></select></label>
+            <div class="start-faction-description" id="faction-description"></div>
           </div>
-          <div class="start-setting-row">
-            <label>РЕЛЬЕФ <span id="relief-value">64%</span><input id="relief-slider" type="range" min="0" max="100" value="64"></label>
-            <label>ВОДОЁМЫ <span id="water-value">34%</span><input id="water-slider" type="range" min="0" max="100" value="34"></label>
-          </div>
+          <div class="start-actions"><button id="open-party-settings" class="start-play">Настройки партии <span>→</span></button></div>
         </div>
-        <label class="map-upload-label">ЗАГРУЗИТЬ СОБСТВЕННУЮ КАРТУ<input id="map-file-input" type="file" accept="application/json,.json"></label>
-        <div id="loaded-map-label" class="loaded-map-label">Можно создать карту по настройкам или загрузить JSON из редактора.</div>
-        <div class="start-actions"><button id="start-game-button" class="start-play">Начать игру <span>→</span></button><button id="random-seed-button" class="start-random">↻ Новая карта</button></div>
+
+        <div id="party-settings-panel" class="hidden">
+          <div class="start-kicker">ПАРАМЕТРЫ МАТЧА</div>
+          <h1>Настройки <em>партии</em></h1>
+          <div class="start-settings">
+            <div class="party-section-title">Противники</div>
+            <label>КОЛИЧЕСТВО ПРОТИВНИКОВ<select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противника</option><option value="3">3 противника</option><option value="4">4 противника</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option></select></label>
+            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайные фракции противников</label><div id="opponent-factions-list" class="opponent-factions-list"></div>
+            <div class="party-section-title">Генерация карты</div>
+            <div class="start-setting-row">
+              <label>ТИП МЕСТНОСТИ<select id="map-generator-select"><option value="continents">Материки</option><option value="island">Остров</option><option value="archipelago">Архипелаг</option><option value="mountains">Горы</option><option value="highlands">Нагорье</option><option value="plains">Равнины</option></select></label>
+              <label>РАЗМЕР КАРТЫ<select id="map-size-select"><option value="512">512 × 512 · Средняя</option><option value="768">768 × 768 · Большая</option><option value="1024" selected>1024 × 1024 · Огромная</option><option value="1536">1536 × 1536 · Колоссальная</option><option value="2048">2048 × 2048 · Гигантская</option><option value="3072">3072 × 3072 · Огромный мир</option><option value="4096">4096 × 4096 · Максимальная</option></select></label>
+            </div>
+            <label>СИД КАРТЫ<input id="map-seed-input" type="number" min="1" max="99999999" value="1333"></label>
+            <div class="start-setting-row"><label>ВРЕМЯ НАЧАЛА<select id="start-time-select"><option value="6" selected>Утро · 06:00</option><option value="12">Полдень · 12:00</option><option value="18">Вечер · 18:00</option><option value="0">Ночь · 00:00</option><option value="random">Случайное время</option></select></label><label>ПОГОДА<select id="start-weather-select"><option value="random" selected>Динамическая</option><option value="clear">Ясно</option><option value="cloudy">Облачно</option><option value="rain">Дождь</option><option value="fog">Туман</option><option value="snow">Снег</option></select></label></div>
+            <div class="party-slider-grid">
+              <label>ПЕРЕПАДЫ ВЫСОТ <span id="elevation-value">58%</span><input id="elevation-slider" type="range" min="0" max="100" value="58"></label>
+              <label>ИЗРЕЗАННОСТЬ РЕЛЬЕФА <span id="relief-value">64%</span><input id="relief-slider" type="range" min="0" max="100" value="64"></label>
+              <label>КОЛИЧЕСТВО ОЗЁР <span id="lake-count-value">10</span><input id="lake-count-slider" type="range" min="0" max="60" value="10"></label>
+              <label>РАЗМЕР ОЗЁР <span id="lake-size-value">100%</span><input id="lake-size-slider" type="range" min="35" max="250" value="100"></label>
+              <label>КОЛИЧЕСТВО РЕСУРСОВ <span id="resources-value">100%</span><input id="resources-slider" type="range" min="25" max="250" value="100"></label>
+              <label>ПЛОТНОСТЬ ЛЕСОВ <span id="forest-value">100%</span><input id="forest-slider" type="range" min="10" max="300" value="100"></label>
+            </div>
+          </div>
+          <label class="map-upload-label">ЗАГРУЗИТЬ СВОЮ КАРТУ (JSON)<input id="map-file-input" type="file" accept="application/json,.json"></label>
+          <div id="loaded-map-label" class="loaded-map-label">Выберите параметры генерации или загрузите свою карту.</div>
+          <div class="start-actions"><button id="start-game-button" class="start-play">Начать игру <span>→</span></button><button id="random-seed-button" class="start-random">Новая карта</button></div>
+          <button id="back-to-factions" class="start-back-button">← Назад к выбору фракции</button>
+        </div>
         <div id="start-error" class="start-error"></div>
-        <div class="start-footnote"><span>ОДИНОЧНАЯ ПЕСОЧНИЦА</span><span>ПРОТОТИП 0.2 · ТЕСТОВЫЙ БАЛАНС</span></div>
       </section>
-      <div class="start-features"><span>⌂ СТРОИТЕЛЬСТВО</span><span>⚒ ЭКОНОМИКА</span><span>⚔ МАСШТАБНЫЕ СРАЖЕНИЯ</span><span>≈ ГЕНЕРАТОР КАРТ</span></div>
+      <div class="start-footnote"><span>HEROISM 1333</span><span>ОДИНОЧНАЯ ПЕСОЧНИЦА</span></div>
     </div>
   </div>
   <div id="game-shell" class="game-shell-start-hidden">
@@ -62,7 +74,7 @@
       </div>
       <div class="resource-strip" id="resource-strip" aria-label="Ресурсы"></div>
       <div class="top-actions">
-        <div class="season-chip"><span class="season-dot"></span><span id="season-label">Весна · 1333</span></div>
+        <div class="season-chip"><span class="season-dot"></span><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
         <button class="icon-button map-editor-trigger" id="map-editor-button" title="Редактор карты (E)">Карта</button>
         <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button>
         <button class="icon-button" id="speed-button" title="Скорость игры">×1</button>
@@ -114,7 +126,7 @@
         <div class="command-buttons" id="command-buttons"></div>
       </section>
     </footer>
-    <div class="bottom-status"><span><i class="status-light"></i> Одиночная песочница</span><span id="status-message">Поселение готово к развитию</span><span>HEROISM 1333 <b>·</b> ПРЕДВАРИТЕЛЬНАЯ СБОРКА</span></div>
+    <div class="bottom-status"><span><i class="status-light"></i><span id="player-faction-label">Ваша фракция</span></span><span id="status-message">Готово</span><span id="opponent-factions-label">Противники</span></div>
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>

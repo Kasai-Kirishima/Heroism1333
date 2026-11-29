@@ -4,7 +4,8 @@ import { Terrain } from './terrain.js';
 export function createScene(viewport, config = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x81918a);
-  scene.fog = new THREE.FogExp2(0x81918a, 0.0019);
+  const mapSize = Number(config.mapSize) || 1024;
+  scene.fog = new THREE.FogExp2(0x81918a, Math.max(.0002, .0019 * Math.pow(420 / mapSize, .58)));
 
   const camera = new THREE.PerspectiveCamera(48, viewport.clientWidth / viewport.clientHeight, 0.1, Math.max(800, (config.mapSize || 420) * 2));
   camera.position.set(68, 65, 74);
@@ -34,7 +35,7 @@ export function createScene(viewport, config = {}) {
   scene.add(sun);
 
   const terrain = new Terrain(scene, config);
-  const grid = new THREE.GridHelper(terrain.size, Math.round(terrain.size / 4), 0x9da78c, 0x89947b);
+  const grid = new THREE.GridHelper(terrain.size, Math.max(80, Math.min(260, Math.round(terrain.size / 12))), 0x9da78c, 0x89947b);
   grid.position.y = .035;
   grid.material.transparent = true;
   grid.material.opacity = 0.06;
@@ -57,7 +58,7 @@ export function createScene(viewport, config = {}) {
   }
   grass.count = placed; grass.instanceMatrix.needsUpdate = true;
   grass.castShadow = false; grass.receiveShadow = true; scene.add(grass);
-  return { scene, camera, renderer, sun, terrain, ground: terrain.mesh };
+  return { scene, camera, renderer, sun, hemi, terrain, ground: terrain.mesh };
 }
 
 export function fitRenderer(camera, renderer, viewport) {

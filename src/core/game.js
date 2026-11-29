@@ -5,6 +5,8 @@ import { World } from './world.js';
 import { makeBuilding } from './models.js';
 import { InputController } from './input.js';
 import { HUD } from '../ui/hud.js';
+import { FogOfWar } from './fog.js';
+import { Environment } from './environment.js';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -17,12 +19,15 @@ export class Game {
     const setup = createScene(viewport, this.config);
     this.scene = setup.scene; this.camera = setup.camera; this.renderer = setup.renderer; this.sun = setup.sun;
     this.terrain = setup.terrain; this.ground = setup.ground; this.mapSize = this.terrain.size;
+    this.startHour = Number.isFinite(Number(this.config.startHour)) ? THREE.MathUtils.clamp(Number(this.config.startHour), 0, 23) : 6;
+    this.environment = new Environment(this.scene, this.sun, setup.hemi, this.terrain, { ...this.config, startHour: this.startHour, season: 'Весна' });
     this.world = new World(this.scene, this.terrain, this.config);
+    this.fog = new FogOfWar(this.scene, this.terrain, this.world);
     this.resources = { food: 260, wood: 390, stone: 220, gold: 130 };
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
     this.cameraTarget = new THREE.Vector3(this.world.playerStart.x, 0, this.world.playerStart.z);
     this.cameraYaw = 0; this.cameraPitch = .72; this.cameraDistance = Math.min(112, Math.max(78, this.mapSize * .31));
-    this.paused = false; this.speed = 1; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.seasonTimer = 0; this.aiTimer = 0;
+    this.paused = false; this.speed = 1; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
     this.day = 1; this.year = 1333; this.season = 'Весна'; this.gameOver = false; this.shiftHeld = false;
     this.attackMovePending = false; this.mapEditorEnabled = false; this.mapBrush = 'raise'; this.mapBrushSize = 14; this.mapBrushStrength = 1.0;
     this.lastTime = performance.now();
@@ -30,7 +35,7 @@ export class Game {
     this.applyCamera(); this.bind(); this.bindMapEditor();
     this.hud.renderCommands(); this.hud.updateMinimap();
     this.animate = this.animate.bind(this); requestAnimationFrame(this.animate);
-    this.hud.toast(`Земли ${FACTIONS[this.playerFaction]?.name || 'короны'} ждут приказов. До врага далеко — разведайте долину.`);
+    this.hud.toast('Игра началась.');
   }
 
   bind() {
@@ -78,12 +83,13 @@ export class Game {
     // Keep placed objects attached to the updated ground after sculpting.
     for (const e of [...this.world.units, ...this.world.buildings]) e.mesh.position.y = this.terrain.getHeight(e.x, e.z);
     for (const n of this.world.resources) n.mesh.position.y = this.terrain.getHeight(n.x, n.z);
+    this.fog?.refreshHeights?.();
     this.updateHealthBars();
   }
 
   downloadMap() {
     const data = this.terrain.exportData();
-    data.factions = { player: this.playerFaction, enemy: this.enemyFaction };
+    data.factions = { player: this.playerFaction, enemy: this.enemyFaction, opponents: [...this.world.opponentFactions] };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `heroism-map-${data.seed}.json`; a.click();
@@ -94,9 +100,13 @@ export class Game {
   animate(now) {
     const dt = Math.min((now - this.lastTime) / 1000, .05); this.lastTime = now;
     this.input.handleCamera(dt);
+    this.fogTimer += dt;
+    if (this.fogTimer >= .55) { this.fogTimer = 0; this.fog.update(); }
     if (!this.paused && !this.gameOver) {
       const scaled = dt * this.speed;
       this.elapsed += scaled;
+      this.syncCalendar();
+      this.environment.update(scaled, this.elapsed, this.season, this.cameraTarget);
       this.updateUnits(scaled);
       this.updateProjectiles(scaled);
       this.world.updateEffects(scaled);
@@ -104,9 +114,8 @@ export class Game {
       this.updateTraining(scaled);
       this.aiTimer += scaled;
       if (this.aiTimer >= 1) { this.aiTimer -= 1; this.strategyTick(); }
-      this.tickTimer += scaled; this.seasonTimer += scaled;
+      this.tickTimer += scaled;
       if (this.tickTimer >= 1) { this.tickTimer -= 1; this.economicTick(); }
-      if (this.seasonTimer >= 90) { this.seasonTimer -= 90; this.advanceCalendar(); }
     }
     this.updateHealthBars();
     this.renderer.render(this.scene, this.camera);
@@ -142,7 +151,7 @@ export class Game {
       } else if (order.type === 'move' || order.type === 'attackMove' || order.type === 'gather' || order.type === 'build') {
         let tx = order.x, tz = order.z;
         if (order.type === 'gather' && order.target) {
-          if (order.target.amount <= 0 || !order.target.mesh.visible) { u.order = { type: 'idle' }; continue; }
+          if (order.target.amount <= 0) { u.order = { type: 'idle' }; continue; }
           tx = order.target.x; tz = order.target.z;
         }
         if (order.type === 'build' && order.target) {
@@ -187,7 +196,7 @@ export class Game {
         const px = u.x + (ux * ca - uz * sa) * step;
         const pz = u.z + (ux * sa + uz * ca) * step;
         if (!candidate(px, pz)) continue;
-        const s = Math.hypot(tx - px, tz - pz) + Math.abs(this.terrain.getHeight(px, pz) - this.terrain.getHeight(u.x, u.z)) * 2;
+        const s = Math.hypot(tx - px, tz - pz) + Math.abs(this.terrain.getHeight(px, pz) - this.terrain.getHeight(u.x, u.z)) * 1.4;
         if (s < score) { score = s; best = { x: px, z: pz }; }
       }
       if (!best) return;
@@ -239,12 +248,19 @@ export class Game {
       } else if (this.world.buildings.includes(target)) {
         const isTown = target.type === 'town', isPlayer = target.faction === 'player';
         this.world.disposeBuilding(target);
-        if (isTown) {
+        if (isTown && isPlayer) {
           this.gameOver = true;
-          const victory = !isPlayer;
-          this.hud.toast(victory ? 'Вражеский центр разрушен! Победа!' : 'Ваш центр поселения пал. Партия окончена.');
-          this.hud.setStatus(victory ? 'Победа' : 'Поражение');
-          this.showEndScreen(victory);
+          this.hud.toast('Ваш центр поселения пал. Партия окончена.');
+          this.hud.setStatus('Поражение');
+          this.showEndScreen(false);
+        } else if (isTown) {
+          const remaining = this.world.buildings.some(b => b.faction === 'enemy' && b.type === 'town');
+          if (!remaining) {
+            this.gameOver = true;
+            this.hud.toast('Все вражеские центры захвачены. Победа!');
+            this.hud.setStatus('Победа');
+            this.showEndScreen(true);
+          } else this.hud.toast(`Центр ${FACTIONS[target.factionId]?.name || 'противника'} пал. Остались другие враги.`);
         } else this.hud.toast('Постройка разрушена.');
         this.selection = this.selection.filter(e => e !== target);
       }
@@ -300,31 +316,33 @@ export class Game {
       const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
       if (town) u.order = { type: 'attackMove', x: town.x, z: town.z, target: null };
     } else if (u.aiRole === 'guard' && order.type === 'idle') {
-      const home = this.world.enemyStart;
+      const home = u.homeBase || this.world.enemyStart;
       if (Math.hypot(u.x - home.x, u.z - home.z) > 28) u.order = { type: 'move', x: home.x, z: home.z };
     }
   }
 
   strategyTick() {
-    const enemyBarracks = this.world.buildings.find(b => b.faction === 'enemy' && b.type === 'barracks' && b.complete);
+    const enemyBarracks = this.world.buildings.filter(b => b.faction === 'enemy' && b.type === 'barracks' && b.complete);
     const enemyWorkers = this.world.units.filter(u => u.faction === 'enemy' && u.type === 'worker').length;
     const enemyCombat = this.world.units.filter(u => u.faction === 'enemy' && u.type !== 'worker').length;
     const queued = this.world.buildings.filter(b => b.faction === 'enemy').reduce((n, b) => n + b.queue.length, 0);
     const ai = this.world.ai;
     ai.stock.food += .65; ai.stock.wood += .42; ai.stock.stone += .16; ai.stock.gold += .08;
-    if (enemyBarracks && enemyCombat + queued < 15) {
+    if (enemyBarracks.length && enemyCombat + queued < 15 * this.world.opponentFactions.length) {
       const rotation = ai.waveNumber % 3;
       const type = rotation === 0 ? 'swordsman' : rotation === 1 ? 'archer' : 'spearman';
       const cost = UNITS[type].cost;
       if (Object.entries(cost).every(([k, v]) => ai.stock[k] >= v)) {
         for (const [k, v] of Object.entries(cost)) ai.stock[k] -= v;
-        enemyBarracks.queue.push({ type, left: type === 'archer' ? 11 : 9 });
+        const barracks = enemyBarracks[ai.waveNumber % enemyBarracks.length];
+        barracks.queue.push({ type, left: type === 'archer' ? 11 : 9 });
         ai.waveNumber++;
       }
     }
     if (enemyWorkers < 2) {
-      const town = this.world.buildings.find(b => b.faction === 'enemy' && b.type === 'town');
-      if (town && ai.stock.food >= 35) { ai.stock.food -= 35; this.world.createUnit('worker', town.x + 7, town.z + 7, 'enemy'); }
+      const towns = this.world.buildings.filter(b => b.faction === 'enemy' && b.type === 'town');
+      const town = towns[ai.waveNumber % Math.max(1, towns.length)];
+      if (town && ai.stock.food >= 35) { ai.stock.food -= 35; this.world.createUnit('worker', town.x + 7, town.z + 7, 'enemy', town.factionId); }
     }
     ai.waveTimer -= 1;
     if (ai.waveTimer <= 0 && enemyCombat >= 6) {
@@ -363,7 +381,7 @@ export class Game {
       const q = b.queue[0]; q.left -= dt;
       if (q.left <= 0) {
         const angle = Math.random() * Math.PI * 2;
-        const u = this.world.createUnit(q.type, b.x + Math.cos(angle) * 7, b.z + Math.sin(angle) * 7, b.faction);
+        const u = this.world.createUnit(q.type, b.x + Math.cos(angle) * 7, b.z + Math.sin(angle) * 7, b.faction, b.factionId);
         if (b.faction === 'enemy') u.aiRole = 'guard';
         b.queue.shift();
         if (b.faction === 'player') this.hud.toast(`${UNITS[q.type].name} готов к службе.`);
@@ -375,7 +393,7 @@ export class Game {
     for (const u of this.world.units) {
       if (u.order.type !== 'gather' || !u.order.target || u.type !== 'worker') continue;
       const n = u.order.target;
-      if (n.amount <= 0 || !n.mesh.visible) { u.order = { type: 'idle' }; continue; }
+      if (n.amount <= 0) { u.order = { type: 'idle' }; continue; }
       if (Math.hypot(n.x - u.x, n.z - u.z) < 2.6) {
         const amount = Math.min(n.kind === 'stone' ? 3 : 4, n.amount); n.amount -= amount;
         const res = n.kind === 'food' ? 'food' : n.kind;
@@ -393,12 +411,19 @@ export class Game {
     if (this.resources.food === 0 && this.elapsed % 25 < 1) this.hud.toast('Запасы пищи на исходе — соберите ягоды или постройте ферму.');
   }
 
-  advanceCalendar() {
-    this.day++; if (this.day > 360) { this.day = 1; this.year++; }
+  syncCalendar() {
+    const totalDays = Math.floor(this.startHour / 24 + this.elapsed / 90);
+    this.day = (totalDays % 360) + 1;
+    this.year = 1333 + Math.floor(totalDays / 360);
     const seasons = ['Весна', 'Лето', 'Осень', 'Зима'];
     this.season = seasons[Math.min(3, Math.floor((this.day - 1) / 90))];
   }
-  clockLabel() { const mins = Math.floor((this.elapsed % 90) / 90 * 24 * 60); return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`; }
+  advanceCalendar() { this.syncCalendar(); }
+  clockHour() { return (this.startHour + (this.elapsed % 90) / 90 * 24) % 24; }
+  clockLabel() {
+    const mins = Math.floor(this.clockHour() * 60);
+    return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  }
   population() { return this.world.units.filter(u => u.faction === 'player').length; }
   populationInQueue() { return this.world.buildings.filter(b => b.faction === 'player').reduce((n, b) => n + b.queue.length, 0); }
   populationCap() { return 15 + this.world.buildings.filter(b => b.faction === 'player' && b.complete && b.type === 'house').length * 6; }
@@ -518,7 +543,7 @@ export class Game {
 
   showEndScreen(victory) {
     const overlay = document.createElement('div'); overlay.className = 'end-screen';
-    overlay.innerHTML = `<div class="end-card"><div class="eyebrow">HEROISM 1333 · ИТОГ СРАЖЕНИЯ</div><div class="end-symbol">${victory ? '✦' : '⚑'}</div><h2>${victory ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}</h2><p>${victory ? 'Вражеский центр пал. Ваше поселение удержало долину.' : 'Ваш центр поселения разрушен. Эта битва проиграна, но хроника продолжается.'}</p><button type="button">Начать заново</button></div>`;
+    overlay.innerHTML = `<div class="end-card"><div class="end-symbol">${victory ? '✦' : '⚑'}</div><h2>${victory ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}</h2><button type="button">Новая партия</button></div>`;
     this.viewport.appendChild(overlay); overlay.querySelector('button').addEventListener('click', () => window.location.reload());
   }
 
@@ -530,6 +555,7 @@ export class Game {
       e.healthBar.position.set(e.x, baseY + (this.world.units.includes(e) ? 3.2 : e.type === 'town' ? 8.8 : 5.0), e.z);
       e.healthBar.lookAt(this.camera.position);
       this.world.updateHealth(e);
+      if (e.faction === 'enemy' && this.fog && !this.fog.isVisible(e.x, e.z)) e.healthBar.visible = false;
     }
   }
 }

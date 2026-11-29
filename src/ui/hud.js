@@ -31,6 +31,12 @@ export class HUD {
       if(action==='gather')game.commandGatherClosest();
       if(action==='select-town')game.selectTown();
     });
+    const own = FACTIONS[game.playerFaction]?.name || game.playerFaction;
+    const rivals = game.world.opponentFactions.map(key => FACTIONS[key]?.name || key).join(', ');
+    const ownLabel = document.getElementById('player-faction-label');
+    const rivalsLabel = document.getElementById('opponent-factions-label');
+    if (ownLabel) ownLabel.textContent = own;
+    if (rivalsLabel) rivalsLabel.textContent = `Противники: ${rivals}`;
     this.renderResources();this.renderSelection();this.renderCommands();
   }
   setStatus(message){this.status.textContent=message;}
@@ -45,6 +51,8 @@ export class HUD {
     for(const key of Object.keys(RESOURCES)){const el=document.getElementById(`res-${key}`);if(el)el.textContent=fmt(this.game.resources[key]);}
     const p=document.getElementById('res-pop');if(p)p.textContent=`${this.game.population()}/${this.game.populationCap()}`;
     document.getElementById('season-label').textContent=`${this.game.season} · ${this.game.year}`;
+    const weather = document.getElementById('weather-label');
+    if (weather) weather.textContent = `${this.game.environment.weatherLabel} · ${this.game.environment.periodLabel}`;
     document.getElementById('world-clock').textContent=`ДЕНЬ ${this.game.day} · ${this.game.clockLabel()}`;
     document.getElementById('pause-button').textContent=this.game.paused?'▶':'Ⅱ';
     document.getElementById('speed-button').textContent=`×${this.game.speed}`;
@@ -112,15 +120,18 @@ export class HUD {
   costText(cost){const parts=Object.entries(cost||{}).map(([k,v])=>`${v} ${({food:'🌾',wood:'🪵',stone:'🪨',gold:'🪙'})[k]}`);return parts.join(' · ')||'Бесплатно';}
   updateMinimap(){
     const c=this.ctx,w=this.minimap.width,h=this.minimap.height,mapSize=this.game.mapSize;
-    c.clearRect(0,0,w,h);c.fillStyle='#64724f';c.fillRect(0,0,w,h);
+    c.clearRect(0,0,w,h);c.fillStyle='#285d72';c.fillRect(0,0,w,h);
     const map=(x,z)=>({x:w/2+x/mapSize*w,y:h/2+z/mapSize*h});
-    // Water bodies are plotted first so that the terrain and armies remain readable above them.
-    c.fillStyle='#477f88';
+    c.fillStyle='#64724f';
+    for(const land of this.game.terrain.landmasses){const p=map(land.x,land.z);c.beginPath();c.ellipse(p.x,p.y,land.rx/mapSize*w,land.rz/mapSize*h,0,0,Math.PI*2);c.fill();}
+    if(!['island','archipelago','continents'].includes(this.game.terrain.generator))c.fillRect(0,0,w,h);
+    c.fillStyle='#477f9a';
     for(const body of this.game.terrain.waterBodies){const p=map(body.x,body.z);c.beginPath();c.ellipse(p.x,p.y,body.rx/mapSize*w,body.rz/mapSize*h,0,0,Math.PI*2);c.fill();}
     c.fillStyle='#315942';
-    for(const n of this.game.world.resources){const p=map(n.x,n.z);c.fillRect(p.x-1,p.y-1,2.5,2.5);}
-    for(const b of this.game.world.buildings){const p=map(b.x,b.z);c.fillStyle=b.faction==='enemy'?'#d17868':'#e2c68e';c.fillRect(p.x-2.8,p.y-2.8,5.6,5.6);}
-    for(const u of this.game.world.units){const p=map(u.x,u.z);c.fillStyle=u.faction==='enemy'?'#f07c6a':'#c5e0cc';c.fillRect(p.x-1.2,p.y-1.2,2.4,2.4);}
+    for(const n of this.game.world.resources){if(!this.game.fog.isExplored(n.x,n.z))continue;const p=map(n.x,n.z);c.fillRect(p.x-1,p.y-1,2.5,2.5);}
+    for(const b of this.game.world.buildings){if(b.faction==='enemy'&&!this.game.fog.isVisible(b.x,b.z))continue;const p=map(b.x,b.z);c.fillStyle=b.faction==='enemy'?'#d17868':'#e2c68e';c.fillRect(p.x-2.8,p.y-2.8,5.6,5.6);}
+    for(const u of this.game.world.units){if(u.faction==='enemy'&&!this.game.fog.isVisible(u.x,u.z))continue;const p=map(u.x,u.z);c.fillStyle=u.faction==='enemy'?'#f07c6a':'#c5e0cc';c.fillRect(p.x-1.2,p.y-1.2,2.4,2.4);}
+    this.game.fog.drawMinimap(c,w,h);
     const cp=map(this.game.cameraTarget.x,this.game.cameraTarget.z);c.strokeStyle='#f4e6c3';c.lineWidth=1;c.strokeRect(cp.x-9,cp.y-7,18,14);
   }
 }
