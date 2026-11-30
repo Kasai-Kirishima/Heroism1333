@@ -12,6 +12,51 @@ export const AI_PERSONALITIES = {
 };
 
 const PERSONALITY_ROTATION = ['balanced', 'aggressor', 'defender', 'economist', 'opportunist'];
+
+export function getAISpecialization(personalityId = 'balanced') {
+  if (personalityId === 'economist') return 'trade';
+  if (personalityId === 'defender' || personalityId === 'aggressor') return 'military';
+  if (personalityId === 'opportunist') return 'mining';
+  return 'agriculture';
+}
+
+export const AI_STRATEGIES = Object.freeze({
+  expansion: { label: 'Экспансия', personality: 'opportunist', aggression: 1.06, economy: 1.02, reserve: .22, workerBias: 1.04 },
+  economy: { label: 'Экономика', personality: 'economist', aggression: .78, economy: 1.28, reserve: .24, workerBias: 1.24 },
+  military: { label: 'Военная', personality: 'aggressor', aggression: 1.3, economy: .9, reserve: .13, workerBias: .9 },
+  defense: { label: 'Оборона', personality: 'defender', aggression: .72, economy: 1.12, reserve: .44, workerBias: 1.08 },
+  diplomacy: { label: 'Дипломатия', personality: 'balanced', aggression: .82, economy: 1.18, reserve: .28, workerBias: 1.06 },
+  naval: { label: 'Морская', personality: 'opportunist', aggression: 1.04, economy: 1.14, reserve: .2, workerBias: 1.04 }
+});
+
+/** Situation-aware strategy changes. Recent strategies are temporarily excluded to prevent repetition. */
+export function chooseAdaptiveStrategy({ current = null, history = [], stock = {}, workers = 2, combat = 0, threats = 0, waterAccess = false, navalFaction = false, economyNeed = 0, score = 0, scoreLead = 0, idleSeconds = 0, rng = Math.random } = {}) {
+  const recent = new Set([current, ...history.slice(-2)]);
+  const candidates = Object.keys(AI_STRATEGIES).filter(key => !recent.has(key));
+  const pool = candidates.length ? candidates : Object.keys(AI_STRATEGIES).filter(key => key !== current);
+  const scorePressure = Math.max(0, Math.min(1.4, -scoreLead / 420)) + Math.max(0, Math.min(.9, idleSeconds / 90));
+  const scoreMaturity = Math.max(0, Math.min(1, score / 900));
+  const weights = {
+    expansion: 1.2 + Math.max(0, 8 - workers) * .16 + scorePressure * .48,
+    economy: 1 + Math.max(0, 220 - (stock.food || 0)) / 170 + Math.max(0, 160 - (stock.wood || 0)) / 210 + economyNeed * .15 + scorePressure * .55,
+    military: .8 + Math.max(0, workers - 6) * .06 + Math.max(0, combat - 10) * .05 + scorePressure * .42 + scoreMaturity * .12,
+    defense: .7 + threats * .28 + (scoreLead > 260 ? .2 : 0),
+    diplomacy: .72 + (threats > 0 && combat < 10 ? .55 : 0) + scorePressure * .18,
+    naval: waterAccess && (navalFaction || (stock.wood || 0) > 170) ? 1.35 + scorePressure * .34 : .12
+  };
+  const total = pool.reduce((sum, key) => sum + Math.max(.05, weights[key]), 0);
+  let pick = Math.max(0, Math.min(.999999, Number(rng()) || 0)) * total;
+  for (const key of pool) { pick -= Math.max(.05, weights[key]); if (pick <= 0) return key; }
+  return pool.at(-1) || 'economy';
+}
+
+export function getStrategyTraits(strategy = 'economy', basePersonality = 'balanced') {
+  const chosen = AI_STRATEGIES[strategy];
+  const base = getAIPersonality(basePersonality);
+  if (!chosen) return base;
+  return { ...base, id: chosen.personality, label: chosen.label, aggression: chosen.aggression, economy: chosen.economy, reserve: chosen.reserve, workerBias: chosen.workerBias, attackTempo: strategy === 'military' ? .78 : strategy === 'defense' ? 1.24 : 1 };
+}
+
 export function getAIPersonality(key, index = 0) {
   const id = key && AI_PERSONALITIES[key] ? key : PERSONALITY_ROTATION[((index % PERSONALITY_ROTATION.length) + PERSONALITY_ROTATION.length) % PERSONALITY_ROTATION.length];
   return { id, ...AI_PERSONALITIES[id] };
@@ -40,7 +85,10 @@ const TRAINING_OPTIONS = [
   { type: 'horseArcher', group: 'mobileRanged', share: .03, producer: 'stable', requiresStable: true },
   { type: 'musician', group: 'support', share: .025, producer: 'temple', requiresTemple: true },
   { type: 'medic', group: 'support', share: .025, producer: 'infirmary', requiresInfirmary: true },
-  { type: 'catapult', group: 'siege', share: .035, producer: 'workshop', requiresWorkshop: true }
+  { type: 'catapult', group: 'siege', share: .035, producer: 'workshop', requiresWorkshop: true },
+  { type: 'tradeShip', group: 'naval', share: .018, producer: 'port', requiresPort: true },
+  { type: 'transportShip', group: 'transport', share: .012, producer: 'port', requiresPort: true },
+  { type: 'warGalley', group: 'navalCombat', share: .022, producer: 'shipyard', requiresShipyard: true }
 ];
 
 /**
@@ -62,6 +110,7 @@ export function chooseRecruitment({ ownUnits = [], enemyUnits = [], queuedTypes 
     if (option.group === 'ranged') value += enemyHeavy * .16;
     if (option.group === 'tank' && enemyRanged > .28) value += .05;
     if (option.group === 'siege' && enemyHeavy > .3) value += .05;
+    if (option.group === 'transport' && enemy.total > 8) value += .02;
     return value;
   };
   const queuedCounts = Object.create(null);
@@ -74,6 +123,8 @@ export function chooseRecruitment({ ownUnits = [], enemyUnits = [], queuedTypes 
     if (option.requiresTemple && !available.temple) return false;
     if (option.requiresInfirmary && !available.infirmary) return false;
     if (option.requiresWorkshop && !available.workshop) return false;
+    if (option.requiresPort && (!available.port || !available.waterAccess)) return false;
+    if (option.requiresShipyard && (!available.shipyard || !available.waterAccess)) return false;
     return !!stock && !!UNITS[option.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, UNITS[option.type].cost || {}, 'unit', option.type));
   }).map(option => {
     const current = own.share(option.type) + ((queuedCounts[option.type] || 0) / Math.max(1, own.total + queuedTypes.length));
@@ -140,7 +191,7 @@ export function getWorkerTargets(stock = {}, workers = 0, farms = 0) {
 }
 
 /** Building priority used by each bot; it adapts to supply, population, and army size. */
-export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stock = {}, queued = 0, inProgressTypes = [], personality = 'balanced', waterAccess = false, medicineNeed = false, factionKey = '' } = {}) {
+export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stock = {}, queued = 0, inProgressTypes = [], personality = 'balanced', strategy = null, waterAccess = false, medicineNeed = false, factionKey = '' } = {}) {
   const traits = typeof personality === 'string' ? getAIPersonality(personality) : personality;
   const count = type => buildings.filter(b => b.type === type).length;
   const completed = type => buildings.some(b => b.type === type && b.complete);
@@ -172,6 +223,9 @@ export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stoc
   if (towers < 2 + Math.floor(combat / 24)) add('tower', 40 + (traits.id === 'defender' ? 16 : 0));
   if (!completed('castle') && stock.stone > 220 && stock.gold > 90 && combat > 30) add('castle', 47);
   if (!completed('workshop') && combat > 25) add('workshop', 36);
+  if (waterAccess && ['naval','economy'].includes(strategy) && !completed('port')) add('port', strategy === 'naval' ? 72 : 42);
+  if (waterAccess && strategy === 'naval' && completed('port') && !completed('shipyard')) add('shipyard', 70);
+  if (waterAccess && !completed('port') && ['naval','economy'].includes(strategy)) add('port', strategy === 'naval' ? 92 : 50);
   // Avoid spamming buildings while the site already has active construction.
   const pending = new Set(inProgressTypes);
   const viable = candidates.filter(item => !pending.has(item.type) && BUILDINGS[item.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, BUILDINGS[item.type].cost, 'building')));

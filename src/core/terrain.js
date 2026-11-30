@@ -464,7 +464,7 @@ export class Terrain {
   }
 
   exportData(){
-    return{title:'Heroism 1333 custom map',version:3,size:this.size,seed:this.seed,generator:this.generator,relief:this.relief*100,elevation:this.elevation*100,lakeCount:this.waterBodies.length,lakeSize:this.lakeSize*100,riverCount:this.rivers.length,landmasses:this.landmasses.map(m=>({...m})),water:this.waterBodies.map(w=>({...w,points:Array.isArray(w.points)?w.points.map(p=>({...p})):undefined})),rivers:this.rivers.map(r=>({...r,points:r.points.map(p=>({...p}))})),hills:this.hills.map(h=>({...h})),edits:this.edits.map(e=>({...e}))};
+    return{title:'Heroizm 1333 custom map',version:3,size:this.size,seed:this.seed,generator:this.generator,relief:this.relief*100,elevation:this.elevation*100,lakeCount:this.waterBodies.length,lakeSize:this.lakeSize*100,riverCount:this.rivers.length,landmasses:this.landmasses.map(m=>({...m})),water:this.waterBodies.map(w=>({...w,points:Array.isArray(w.points)?w.points.map(p=>({...p})):undefined})),rivers:this.rivers.map(r=>({...r,points:r.points.map(p=>({...p}))})),hills:this.hills.map(h=>({...h})),edits:this.edits.map(e=>({...e}))};
   }
 
   dispose(){

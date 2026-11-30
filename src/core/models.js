@@ -69,25 +69,28 @@ function addTorch(root, x, y, z, scale = 1) {
   return torch;
 }
 
-const FACTION_ARCHITECTURE = {
-  england:'northern', france:'fortified', hre:'fortified', poland:'central', teutons:'fortified',
-  lithuania:'northern', novgorod:'northern', horde:'steppe', venice:'coastal', genoa:'coastal',
-  mamluks:'steppe', byzantium:'coastal', yuan:'eastern', kamakura:'eastern', scotland:'northern',
-  norway:'northern', brodniki:'steppe', galicia:'central', serbia:'coastal', georgia:'fortified',
-  assassins:'steppe', switzerland:'fortified', pirates:'coastal'
-};
+export const FACTION_ARCHITECTURE = Object.freeze({
+  england:'northern', france:'gothic', hre:'alpine', poland:'central', teutons:'gothic',
+  lithuania:'baltic', novgorod:'slavic', horde:'steppe', venice:'italian', genoa:'italian',
+  mamluks:'islamic', byzantium:'byzantine', yuan:'chinese', kamakura:'japanese', scotland:'northern',
+  norway:'nordic', brodniki:'frontier', galicia:'slavic', serbia:'balkan', georgia:'caucasian',
+  assassins:'persian', switzerland:'alpine', pirates:'coastal'
+});
 
 export function makeBuilding(type, color = 0x9b8060, factionId = 'england', accentColor = 0xc1a36d) {
   const g = new THREE.Group();
   const style = FACTION_ARCHITECTURE[factionId] || 'central';
-  const body = mat(color, .9), stone = mat(style === 'steppe' ? 0x9a8a70 : 0x888477), roof = mat(style === 'eastern' ? 0x354e45 : style === 'coastal' ? 0x77493d : 0x60463a);
+  const easternStyles = ['eastern','japanese','chinese'];
+  const timberStyles = ['northern','nordic','baltic','slavic','frontier','alpine'];
+  const roofColor = style === 'japanese' ? 0x303f39 : style === 'chinese' ? 0x6d3430 : ['islamic','persian','byzantine'].includes(style) ? 0x3d6070 : ['italian','coastal','balkan'].includes(style) ? 0x874b37 : 0x60463a;
+  const body = mat(color, .9), stone = mat(style === 'steppe' ? 0x9a8a70 : ['slavic','baltic','frontier'].includes(style) ? 0x786d5a : 0x888477), roof = mat(roofColor);
   const trim = mat(accentColor, .72, .08), dark = mat(0x342c26), field = mat(0x70573b);
   const metal = mat(0x656a69, .55, .3);
   const box = (w,h,d,x,y,z,m=body) => { const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;g.add(o);return o; };
   const cyl = (rt,rb,h,n,x,y,z,m=body) => { const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,n),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;g.add(o);return o; };
   const cone = (r,h,n,x,y,z,m=roof) => { const o=new THREE.Mesh(new THREE.ConeGeometry(r,h,n),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;g.add(o);return o; };
   const steepRoof = (w,d,y) => {
-    if (style === 'eastern') {
+    if (easternStyles.includes(style)) {
       const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(w*.82,w, .28, 4), roof); tier1.position.set(0,y,0);tier1.rotation.y=Math.PI/4;g.add(tier1);
       const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(w*.48,w*.68,.32,4), roof);tier2.position.set(0,y+.52,0);tier2.rotation.y=Math.PI/4;g.add(tier2);
       cone(w*.13,.55,4,0,y+.92,0,trim);
@@ -126,7 +129,41 @@ export function makeBuilding(type, color = 0x9b8060, factionId = 'england', acce
     box(.12,.16,d*.95,0,h+.97,0,trim);
   };
 
-  if (type === 'town') {
+  if (type === 'bridge') {
+    // A real walkable span: the deck sits above the water surface and rests on both banks.
+    box(3.55,.42,14.2,0,1.45,0,mat(0x755338));
+    box(3.18,.16,13.8,0,1.74,0,mat(0x9a7951));
+    for (const z of [-6.0,-3.0,0,3.0,6.0]) for (const x of [-1.55,1.55]) box(.18,1.15,.2,x,.65,z,mat(0x5c4936));
+    for (const x of [-1.67,1.67]) { box(.16,.68,14.0,x,2.12,0,mat(0x674b34)); for(let z=-6;z<=6;z+=2) box(.18,.7,.18,x,2.38,z,trim); }
+    for(let z=-5.8;z<=5.8;z+=1.1) box(3.25,.08,.13,0,1.86,z,mat(0xb18a5a));
+  } else if (easternStyles.includes(style) && type === 'house') {
+    box(4.25,.36,3.65,0,.18,0,stone);
+    for(const x of [-1.55,1.55]) for(const z of [-1.25,1.25]) box(.18,2.8,.18,x,1.55,z,trim);
+    box(3.65,2.05,3.15,0,1.38,0,mat(0xd4c6a2));
+    box(3.8,.18,.18,0,.65,1.62,trim); box(3.8,.18,.18,0,2.35,1.62,trim);
+    for(const x of [-.85,.85]) { box(1.05,1.35,.09,x,1.35,1.63,mat(0x8c6447)); box(.09,1.35,.12,x,1.35,1.7,trim); box(1.05,.09,.12,x,1.35,1.7,trim); box(.07,1.35,.13,x,1.35,1.75,trim); }
+    box(.58,1.25,.14,0,.82,1.68,dark);
+    // Broad swept eaves and layered tiled roof make the silhouette unmistakably Japanese.
+    box(5.15,.26,4.8,0,2.72,0,roof);
+    const eaveA=box(5.5,.16,.28,0,2.58,2.28,trim); eaveA.rotation.z=-.035;
+    const eaveB=box(5.5,.16,.28,0,2.58,-2.28,trim); eaveB.rotation.z=.035;
+    steepRoof(2.35,2.15,3.02);
+    for(const x of [-1.8,1.8]) { const fin=box(.12,.42,.12,x,3.02,0,trim); fin.rotation.z=x<0?-.35:.35; }
+  } else if (easternStyles.includes(style) && (type === 'town' || type === 'temple')) {
+    const scale = type === 'town' ? 1 : .78;
+    box(7.2*scale,.55,6.8*scale,0,.27,0,stone);
+    for(let level=0;level<3;level++) {
+      const w=(5.2-level*1.2)*scale, d=(4.8-level*1.0)*scale, y=(1.3+level*2.05)*scale;
+      box(w,.22,d,0,y,0,trim);
+      for(const x of [-w*.43,w*.43]) for(const z of [-d*.43,d*.43]) box(.24,1.65*scale,.24,x,y+.85*scale,z,mat(0x70452f));
+      box(w*.84,1.2*scale,d*.84,0,y+.82*scale,0,mat(type==='town'?0xcdbb96:0xe0d6bd));
+      // Eaves as layered square roofs with clipped corners and raised ridge cap.
+      const roofBase=box(w*1.3,.34*scale,d*1.3,0,y+1.55*scale,0,roof); roofBase.rotation.y=Math.PI/4;
+      box(w*.62,.22*scale,d*.62,0,y+1.9*scale,0,trim);
+    }
+    const fin=cyl(.16,.22,1.05,8,0,8.0*scale,0,trim);
+    for(const x of [-2.4,2.4]) box(.12,1.2,.12,x,2.0,2.5,trim);
+  } else if (type === 'town') {
     box(5.2,2.8,4.6,0,1.4,0,stone); box(3.7,2.5,3.5,0,4.0,0,body); steepRoof(2.5,2.5,5.4);
     for (const [x,z] of [[2.25,1.8],[-2.25,1.8],[2.25,-1.8],[-2.25,-1.8]]) { cyl(.72,.82,4.5,8,x,3,z,body); cone(.95,1.55,8,x,6,z,roof); }
     box(.09,2.3,.09,2.4,7.25,2.0,trim); box(.08,.9,1.0,2.45,7.0,2.05,trim);
@@ -189,6 +226,46 @@ export function makeBuilding(type, color = 0x9b8060, factionId = 'england', acce
     cottage();
   }
 
+  // Strong cultural silhouettes: roof profiles, domes, towers and timber framing differ by civilization.
+  if (!easternStyles.includes(style)) {
+    if (['slavic','baltic','frontier'].includes(style) && ['town','house','storehouse','temple'].includes(type)) {
+      for (const x of [-1.35, 1.35]) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(.10,.10, type==='town'?4.8:2.7, 7), mat(0x745137));
+        log.rotation.z = Math.PI/2; log.position.set(x, type==='town'?2.6:1.5, 1.7); g.add(log);
+      }
+      if (type === 'town' || type === 'temple') {
+        cyl(.66,.82,1.6,8,0,6.9,0,stone); cone(.86,1.05,8,0,8.1,0,mat(0x9b7d43));
+      }
+    } else if (['byzantine','islamic','persian'].includes(style) && ['town','temple','castle','institute','factionHall'].includes(type)) {
+      const domeMat = mat(style==='byzantine'?0xc7a34d:0x4c7c86,.5,.28);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(type==='town'?1.8:1.15,12,8,0,Math.PI*2,0,Math.PI/2), domeMat);
+      dome.position.set(0,type==='town'?6.8:4.0,0); dome.scale.y=.82; g.add(dome);
+      if (style==='islamic'||style==='persian') for (const x of [-3.0,3.0]) {
+        cyl(.28,.42,5.2,8,x,2.6,-1.2,stone); cone(.42,.85,8,x,5.6,-1.2,domeMat);
+      }
+    } else if (['italian','coastal','balkan'].includes(style) && ['town','house','market','temple'].includes(type)) {
+      const loggia = box(type==='town'?5.8:4.2,.24,.65,0,type==='town'?3.05:2.45,2.15,trim);
+      for (const x of [-1.7,-.55,.55,1.7]) cyl(.12,.15,type==='town'?2.4:1.8,8,x,type==='town'?1.8:1.5,2.15,stone);
+      if (type==='town'||type==='temple') { cyl(.85,1.05,1.25,10,0,5.6,0,stone); cone(1.0,1.2,10,0,6.8,0,roof); }
+    } else if (['nordic','northern','alpine'].includes(style) && ['town','house','storehouse','barracks'].includes(type)) {
+      const gable = box(type==='town'?5.8:4.5,.22,.18,0,type==='town'?5.7:3.8,1.55,trim); gable.rotation.z=.42;
+      const brace = box(.14,type==='town'?4.6:3.3,.18,0,type==='town'?3.5:2.2,1.85,trim);
+      if (style==='alpine') { const bell = cyl(.24,.32,1.6,8,2.2, type==='town'?6.2:4.2,-1.2,metal); cone(.48,.6,8,2.2,type==='town'?7.2:5.1,-1.2,roof); }
+    } else if (style==='gothic' && ['town','castle','temple','institute'].includes(type)) {
+      for (const x of [-2.5,2.5]) { cyl(.52,.66,3.5,8,x,5.2,1.1,stone); cone(.74,1.65,8,x,7.8,1.1,roof); }
+      if (type==='temple'||type==='institute') box(3.4,.18,.14,0,3.6,2.08,trim);
+    } else if (style==='caucasian' && ['town','castle','house','tower'].includes(type)) {
+      for (const x of [-2.4,2.4]) {
+        box(.95,4.4,.95,x,2.2,-1.5,stone); box(1.25,.2,1.25,x,4.5,-1.5,trim);
+        const cap= new THREE.Mesh(new THREE.ConeGeometry(.72,.9,4),roof); cap.position.set(x,5.05,-1.5); cap.rotation.y=Math.PI/4; g.add(cap);
+      }
+    } else if (style==='steppe' && ['town','house','camp','stable'].includes(type)) {
+      const yurt = new THREE.Mesh(new THREE.CylinderGeometry(1.7,2.0,2.35,12),mat(0xb7a27d)); yurt.position.set(2.6,1.25,-1.7); g.add(yurt);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.45,.85,12),mat(0x8f7651)); cap.position.set(2.6,2.85,-1.7); g.add(cap);
+      for(let i=0;i<4;i++) box(.12,1.9,.12,2.6+Math.cos(i*Math.PI/2)*1.7,1.25,-1.7+Math.sin(i*Math.PI/2)*1.7,trim);
+    }
+  }
+
   // A faction banner and roof accent give otherwise shared building roles a recognisable national style.
   if (!['wall','gate','road','port','shipyard'].includes(type)) {
     box(.08,1.45,.08, (type==='town'||type==='castle')?3.2:2.25, 3.2, (type==='town'||type==='castle')?0:1.4, trim);
@@ -220,7 +297,18 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
   const arms=[];for(const side of [-1,1]){const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.48,3,6),type==='worker'?cloth:metal);arm.position.set(side*.38,1.02,0);arm.rotation.z=side*.16;arm.castShadow=true;g.add(arm);arms.push(arm);}
   const legs=[];for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.57,.25),leather);leg.position.set(side*.16,.31,0);leg.castShadow=true;g.add(leg);legs.push(leg);}
 
-  if (['trebuchet','catapult','ballista','batteringRam'].includes(type)) {
+  if (['tradeShip','transportShip','warGalley'].includes(type)) {
+    body.visible=false; head.visible=false; arms.forEach(part=>part.visible=false); legs.forEach(part=>part.visible=false);
+    const hullMat=mat(type==='warGalley'?0x4b3b2c:0x62472f,.8,.08), sailMat=mat(factionColor ?? (isEnemy?0x873f3a:0x496d87),.85,.03);
+    const hull=new THREE.Mesh(new THREE.CapsuleGeometry(type==='warGalley'?.62:.82,type==='transportShip'?2.9:2.25,5,10),hullMat); hull.rotation.x=Math.PI/2; hull.scale.set(1,1,1.7); hull.position.y=.25; hull.castShadow=true; g.add(hull);
+    const deck=new THREE.Mesh(new THREE.BoxGeometry(1.55,.2,type==='transportShip'?4.4:3.8),mat(0x98734a)); deck.position.y=.82; deck.castShadow=true; g.add(deck);
+    const mast=new THREE.Mesh(new THREE.CylinderGeometry(.075,.11,type==='transportShip'?4.5:3.8,7),mat(0x5a432d)); mast.position.set(0,2.95,-.35); mast.castShadow=true; g.add(mast);
+    const sail=new THREE.Mesh(new THREE.BoxGeometry(type==='transportShip'?2.3:1.9,2.35,.12),sailMat); sail.position.set(0,3.05,-.35); sail.castShadow=true; g.add(sail);
+    const bow=new THREE.Mesh(new THREE.ConeGeometry(.42,1.0,5),hullMat); bow.rotation.x=Math.PI/2; bow.position.set(0,.42,type==='transportShip'?2.35:2.05); g.add(bow);
+    const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.25,.72,1.05),mat(0xb69a6d)); cabin.position.set(0,1.25,-1.25); cabin.castShadow=true; g.add(cabin);
+    if(type==='warGalley') for(const side of [-1,1]) for(let i=0;i<4;i++){const oar=new THREE.Mesh(new THREE.BoxGeometry(.08,.08,1.45),mat(0x785a3c));oar.position.set(side*.95,.62,-1.45+i*.85);oar.rotation.x=side*.25;g.add(oar);}
+    const pennant=new THREE.Mesh(new THREE.BoxGeometry(.08,.55,.55),accent); pennant.position.set(.08,5.0,-.35); g.add(pennant);
+  } else if (['trebuchet','catapult','ballista','batteringRam'].includes(type)) {
     body.visible = false; head.visible = false; arms.forEach(part => part.visible = false); legs.forEach(part => part.visible = false);
     const wood = mat(0x69482f), iron = mat(0x777b78,.52,.3);
     const deck = new THREE.Mesh(new THREE.BoxGeometry(2.7,.38,1.8),wood); deck.position.y=.95; deck.castShadow=true; g.add(deck);
@@ -261,7 +349,7 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
     const lance=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,2.0,5),leather);lance.position.set(.48,2.2,.2);lance.rotation.z=-.18;g.add(lance);
   } else {
     // National helmet silhouettes keep the same class readable while distinguishing factions.
-    if(style==='eastern'){
+    if(['eastern','japanese','chinese'].includes(style)){
       const kabuto=new THREE.Mesh(new THREE.CylinderGeometry(.18,.34,.34,8),metal);kabuto.position.y=1.98;g.add(kabuto);
       for(let i=-1;i<=1;i++){const plate=new THREE.Mesh(new THREE.BoxGeometry(.1,.5,.42),accent);plate.position.set(i*.2,1.68,.04);g.add(plate);}
     } else if(style==='steppe'){
@@ -307,12 +395,12 @@ export function addHealthBar(scene, object, color = 0x7bb083) {
 
 export function makeAnimal(kind='cow') {
   const g=new THREE.Group();
-  const colors={cow:0xd8d0bd,sheep:0xd8d5c8,pig:0xc98f82,chicken:0xe2d7b8,horse:0x76543a};
+  const colors={cow:0xd8d0bd,sheep:0xd8d5c8,pig:0xc98f82,chicken:0xe2d7b8,horse:0x76543a,deer:0x98714b,wolf:0x696967,boar:0x665044,hare:0x9b8c75};
   const coat=mat(colors[kind]??0xb9a27a,.98),dark=mat(0x4c3b31),skin=mat(kind==='pig'?0xdca69a:0x99775a),horn=mat(0xddd2ac);
-  const body=new THREE.Mesh(new THREE.CapsuleGeometry(kind==='chicken'?.22:.38,kind==='chicken'?.28:.78,3,6),coat);
+  const smallAnimal=['chicken','hare'].includes(kind),body=new THREE.Mesh(new THREE.CapsuleGeometry(smallAnimal?.22:.38,smallAnimal?.28:(kind==='deer'?.68:.78),3,6),coat);
   body.rotation.z=Math.PI/2;body.position.set(0,kind==='chicken'?.45:.9,0);body.castShadow=true;g.add(body);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(kind==='chicken'?.18:.23,8,6),skin);
-  head.position.set(kind==='chicken'?.28:.52,kind==='chicken'?.62:1.18,.1);g.add(head);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(kind==='chicken'?.18:(kind==='hare'?.18:.23),8,6),skin);
+  head.position.set(kind==='chicken'?.28:(kind==='hare'?.35:.52),kind==='chicken'?.62:(kind==='hare'?.78:1.18),.1);g.add(head);
   const legs=[];const legCount=kind==='chicken'?2:4;
   for(let i=0;i<legCount;i++){
     const x=kind==='chicken'?0:(i<2?-.28:.3),z=kind==='chicken'?(i===0?-.12:.12):(i%2?-.2:.2);
@@ -328,6 +416,12 @@ export function makeAnimal(kind='cow') {
     const snout=new THREE.Mesh(new THREE.CylinderGeometry(.12,.13,.12,8),skin);snout.rotation.x=Math.PI/2;snout.position.set(.72,1.13,.1);g.add(snout);
   }else if(kind==='chicken'){
     const comb=new THREE.Mesh(new THREE.ConeGeometry(.07,.16,5),mat(0x9b3930));comb.position.set(.27,.82,.1);g.add(comb);
+  }else if(kind==='deer'){
+    for(const side of [-1,1]){const antler=new THREE.Group();antler.position.set(.52,1.48,side*.14);const stem=new THREE.Mesh(new THREE.CylinderGeometry(.035,.05,.72,5),horn);stem.rotation.z=-.22;antler.add(stem);for(const branch of [-1,1]){const tine=new THREE.Mesh(new THREE.CylinderGeometry(.025,.035,.34,5),horn);tine.position.set(branch*.13,.18,0);tine.rotation.z=branch*.55;antler.add(tine);}g.add(antler);}
+  }else if(kind==='wolf'||kind==='hare'||kind==='boar'){
+    const ears=kind==='hare'?2:kind==='wolf'?2:0;
+    for(let i=0;i<ears;i++){const ear=new THREE.Mesh(new THREE.ConeGeometry(.09,.5,5),coat);ear.position.set(.38,1.2,(i?-.12:.25));ear.rotation.z=-.2;g.add(ear);}
+    if(kind==='boar'){const tuskMat=mat(0xe4d5aa);for(const side of [-1,1]){const tusk=new THREE.Mesh(new THREE.ConeGeometry(.07,.28,5),tuskMat);tusk.position.set(.75,1.08,side*.16);tusk.rotation.z=-.8;g.add(tusk);}}
   }
   g.userData.animParts={legs,body,head};
   return g;

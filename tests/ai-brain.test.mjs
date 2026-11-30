@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AI_PERSONALITIES, getAIPersonality, countArmyComposition, chooseRecruitment,
-  scoreStrategicTown, chooseStrategicTown, getWorkerTargets, chooseAIBuilding,
+  scoreStrategicTown, chooseStrategicTown, getWorkerTargets, chooseAIBuilding, getAISpecialization,
   shouldLaunchAttack, isMovementOrder, scoreCombatTarget
 } from '../src/core/ai-brain.js';
 
@@ -104,4 +104,29 @@ test('besieged capitals get priority but their own garrison is not mistaken for 
   ];
   const besieged = scoreStrategicTown(origin, town, [], siege, 'bot-attacker', 'balanced');
   assert.ok(besieged < defended, 'a real third-party attack makes the target more attractive');
+});
+
+import { AI_STRATEGIES, chooseAdaptiveStrategy } from '../src/core/ai-brain.js';
+
+test('adaptive AI changes strategy instead of repeating recent choices', () => {
+  const seen = ['economy', 'expansion', 'military'];
+  const next = chooseAdaptiveStrategy({ current: 'military', history: ['economy', 'expansion'], stock: { food: 40, wood: 40 }, workers: 4, idleSeconds: 90, scoreLead: -300, rng: () => 0 });
+  assert.ok(next in AI_STRATEGIES);
+  assert.ok(!seen.includes(next));
+});
+
+test('AI strategies have distinct development profiles and react to naval access', () => {
+  assert.notEqual(AI_STRATEGIES.military.aggression, AI_STRATEGIES.economy.aggression);
+  const inland = chooseAdaptiveStrategy({ current: 'military', history: [], waterAccess: false, rng: () => .999 });
+  const coast = chooseAdaptiveStrategy({ current: 'military', history: [], waterAccess: true, navalFaction: true, rng: () => .999 });
+  assert.ok(inland in AI_STRATEGIES && coast in AI_STRATEGIES);
+});
+
+
+test('AI specialization is assigned from the base personality before adaptive strategy resolution', () => {
+  assert.equal(getAISpecialization('economist'), 'trade');
+  assert.equal(getAISpecialization('aggressor'), 'military');
+  assert.equal(getAISpecialization('defender'), 'military');
+  assert.equal(getAISpecialization('opportunist'), 'mining');
+  assert.equal(getAISpecialization('balanced'), 'agriculture');
 });

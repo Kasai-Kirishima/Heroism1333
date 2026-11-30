@@ -6,6 +6,7 @@ import { makeTree, makeRock, makeGoldOre, makeBerryBush, makeBuilding, makeUnit,
 import { generateUnitName } from '../data/unit-names.js';
 import { getFactionMechanic } from './economy-systems.js';
 import { createFarmCycle } from './farm-systems.js';
+import { getStartingArmy, getStartingBuildings, getStartingResources } from './start-config.js';
 
 function seededRandom(seed) {
   let a = seed >>> 0;
@@ -23,7 +24,16 @@ export class World {
     this.terrain = terrain;
     this.mapSize = terrain.size;
     this.config = config;
-    this.startArmy = config.startArmy !== false;
+    this.startArmyLevel = config.startArmyLevel || (config.startArmy === true ? 'small' : 'none');
+    this.startArmy = this.startArmyLevel !== 'none';
+    this.startWorkers = Math.max(2, Math.min(12, Math.round(Number(config.startWorkers) || 2)));
+    this.startBuildings = getStartingBuildings(config.startBuildingPreset || 'minimal', config.startingBuildingOverrides || {});
+    this.startResourceLevel = config.startResources || 'normal';
+    // Opponents have independent start presets. Missing values retain compatibility with old saves.
+    this.enemyStartArmyLevel = config.enemyStartArmyLevel || this.startArmyLevel;
+    this.enemyStartWorkers = Math.max(2, Math.min(12, Math.round(Number(config.enemyStartWorkers ?? this.startWorkers) || 2)));
+    this.enemyStartBuildings = getStartingBuildings(config.enemyStartBuildingPreset || config.startBuildingPreset || 'minimal', config.enemyStartingBuildingOverrides || {});
+    this.enemyStartResourceLevel = config.enemyStartResources || this.startResourceLevel;
     this.observerMode = config.observerMode === true;
     this.playerFaction = this.observerMode ? null : (config.playerFaction || 'england');
     this.enemyFaction = config.enemyFaction || 'france';
@@ -33,7 +43,7 @@ export class World {
       const supplied = (config.opponentSettings || [])[index] || (config.opponentSettings || []).find(entry => entry?.factionId === rawId) || {};
       const factionKey = supplied.factionKey || String(rawId).split('::').at(-1);
       const factionId = `bot-${index + 1}::${factionKey}`;
-      return { factionId, factionKey, difficulty: supplied.difficulty || 'normal', personality: supplied.personality || null, color: colorFromHex(supplied.color, FACTIONS[factionKey]?.color ?? 0x9b5548) };
+      return { factionId, factionKey, difficulty: supplied.difficulty || 'normal', personality: supplied.personality || null, randomFaction: supplied.randomFaction === true, color: colorFromHex(supplied.color, FACTIONS[factionKey]?.color ?? 0x9b5548) };
     }).filter(entry => FACTIONS[entry.factionKey]);
     this.opponentFactions = this.opponentSettings.map(entry => entry.factionId);
     if (!this.opponentFactions.length) {
@@ -109,7 +119,8 @@ export class World {
         difficulty: setting.difficulty,
         profile,
         personality,
-        stock: makeAIStartingStock(1.85),
+        // The selected enemy preset is the actual initial stock; difficulty affects later income, not a hidden free-resource bonus.
+        stock: getStartingResources(this.enemyStartResourceLevel),
         waveTimer: Math.max(85, profile.waveSeconds * personality.attackTempo * .68),
         recruitTimer: 2 + (index % 3) * .65,
         workerTimer: 5 + (index % 4),
@@ -122,7 +133,8 @@ export class World {
         lastOrder: 0,
         nextWorkerAt: 0,
         buildTimer: 28,
-        strategyPhase: 0
+        strategyPhase: 0,
+        strategy: null, strategyHistory: [], strategyTimer: 40 + index * 9, lastScorePenaltyAt: -Infinity, lastRecoveryAt: -Infinity
       }];
     }));
     // Legacy aggregate alias retained for older helper code.
@@ -130,6 +142,8 @@ export class World {
     this.createTerrainProps();
     if (!this.observerMode) this.createStartingSettlement();
     this.opponentStarts.forEach(start => this.createEnemyCamp(start));
+    this.createStartingRoadNetwork();
+    this.createWildlife();
   }
 
 
@@ -201,12 +215,28 @@ export class World {
     }
 
     // Small decorative stones and shrubs; distant scenery is not simulated as an agent.
-    const decorCap = quality === 'high' ? 380 : quality === 'low' ? 110 : 220;
+    const decorCap = quality === 'high' ? 640 : quality === 'low' ? 150 : 360;
     for (let i = 0; i < Math.round(Math.min(decorCap, this.mapSize * .10 * Number(this.terrain.forestDensity || 1))); i++) {
       const x = (rand() - .5) * this.mapSize * .94, z = (rand() - .5) * this.mapSize * .94;
       if (this.terrain.isWater(x, z)) continue;
       const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(.2 + rand() * .28, 0), new THREE.MeshStandardMaterial({ color: rand() > .5 ? 0x566c43 : 0x778354, roughness: 1 }));
       bush.scale.y = .65; bush.position.set(x, this.terrain.getHeight(x, z) + .18, z); bush.castShadow = false; bush.receiveShadow = false; this.scene.add(bush); this.decor.push(bush);
+    }
+    // Wildlife is rendered as lightweight ambient scenery; only farm/stable animals are production assets.
+    const animalCount = quality === 'high' ? 42 : quality === 'low' ? 12 : 24;
+    const species = ['horse', 'horse', 'cow', 'sheep', 'pig', 'chicken'];
+    const startPointsForWildlife = [...(this.observerMode ? [] : [this.playerStart]), ...this.opponentStarts];
+    for (let i = 0; i < animalCount; i++) {
+      const x = (rand() - .5) * this.mapSize * .86;
+      const z = (rand() - .5) * this.mapSize * .86;
+      if (this.terrain.isWater(x, z) || startPointsForWildlife.some(point => Math.hypot(x-point.x,z-point.z)<34)) continue;
+      const kind = species[Math.floor(rand() * species.length)];
+      const mesh = makeAnimal(kind);
+      mesh.position.set(x, this.terrain.getHeight(x, z), z);
+      mesh.scale.setScalar(kind === 'chicken' ? .72 : kind === 'horse' ? 1.12 : .95);
+      mesh.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+      this.scene.add(mesh);
+      this.animals.push({ id: this.nextId++, kind, home: { x, z }, x, z, mesh, phase: rand() * 6, target: null, timer: 2 + rand() * 6, wild: true });
     }
   }
 
@@ -238,8 +268,21 @@ export class World {
     b.healthBar.position.set(x, this.terrain.getHeight(x, z) + (type === 'town' ? 8.8 : type === 'barracks' ? 5.0 : 4.4), z);
     b.healthBar.visible = false;
     this.buildings.push(b);
-    if (complete && type === 'livestock') this.createAnimalsForBuilding(b);
+    if (complete && ['livestock','stable'].includes(type)) this.createAnimalsForBuilding(b);
     return b;
+  }
+
+  findNearestWater(x, z, maxRadius = 72) {
+    if (this.terrain.isWater(x, z)) return { x, z };
+    for (let radius = 4; radius <= maxRadius; radius += 4) {
+      const samples = Math.max(20, Math.round(radius * 2));
+      for (let i = 0; i < samples; i++) {
+        const angle = i / samples * Math.PI * 2;
+        const px = x + Math.cos(angle) * radius, pz = z + Math.sin(angle) * radius;
+        if (this.terrain.isWater(px, pz)) return { x: px, z: pz };
+      }
+    }
+    return this.terrain.nearestWalkable(x, z);
   }
 
   findFreeSpawn(x, z, radius = .72) {
@@ -276,10 +319,11 @@ export class World {
     const factionKey = bot?.factionKey || identity;
     const color = side === 'enemy' ? (bot?.color ?? this.enemyColor) : this.playerColor;
     const mesh = makeUnit(type, side, color, factionKey, FACTIONS[factionKey]?.accent ?? 0xc1a36d);
-    const radius = type === 'worker' ? .64 : (UNITS[type]?.role === 'cavalry' ? 1.05 : UNITS[type]?.role === 'siege' ? 1.72 : .72);
-    const spawn = this.findFreeSpawn(x, z, radius);
+    const naval = UNITS[type]?.role === 'naval';
+    const radius = naval ? 2.2 : type === 'worker' ? .64 : (UNITS[type]?.role === 'cavalry' ? 1.05 : UNITS[type]?.role === 'siege' ? 1.72 : .72);
+    const spawn = naval ? this.findNearestWater(x, z, 72) : this.findFreeSpawn(x, z, radius);
     x = spawn.x; z = spawn.z;
-    mesh.position.set(x, this.terrain.getHeight(x, z), z);
+    mesh.position.set(x, naval ? -1.0 : this.terrain.getHeight(x, z), z);
     this.scene.add(mesh);
     const id = this.nextId++;
     const u = {
@@ -297,70 +341,124 @@ export class World {
     return u;
   }
 
+  createWildlife() {
+    const rand = seededRandom(this.terrain.seed ^ 0x55aa1333);
+    const kinds = ['horse', 'horse', 'deer', 'deer', 'boar', 'wolf', 'hare', 'cow', 'sheep'];
+    const count = Math.max(18, Math.min(86, Math.round(this.mapSize / 18)));
+    for (let i = 0; i < count; i++) {
+      const kind = kinds[Math.floor(rand() * kinds.length)];
+      let x = 0, z = 0, valid = false;
+      for (let attempt = 0; attempt < 16 && !valid; attempt++) {
+        x = (rand() - .5) * this.mapSize * .88; z = (rand() - .5) * this.mapSize * .88;
+        valid = this.terrain.isWalkable(x, z) && !this.buildings.some(b => Math.hypot(b.x-x,b.z-z)<36);
+      }
+      if (!valid) continue;
+      const mesh = makeAnimal(kind);
+      const scale = kind === 'hare' ? .45 : kind === 'deer' ? 1.08 : kind === 'wolf' || kind === 'boar' ? .86 : 1;
+      mesh.scale.setScalar(scale);
+      mesh.position.set(x, this.terrain.getHeight(x,z), z); this.scene.add(mesh);
+      this.animals.push({ id:this.nextId++, kind, wild:true, home:{x,z}, x,z,mesh, phase:rand()*6, target:null, timer:3+rand()*7 });
+    }
+  }
+
+  findInitialBuildingSite(originX, originZ, type, index = 0, factionId = this.playerFaction) {
+    const size = BUILDINGS[type]?.size || 4;
+    const startAngle = (index * 2.399963 + (factionId === this.playerFaction ? .35 : 1.1)) % (Math.PI * 2);
+    const candidates = [];
+    for (let ring = 22; ring <= 58; ring += 6) {
+      for (let sample = 0; sample < 20; sample++) {
+        const angle = startAngle + sample * Math.PI * 2 / 20;
+        const raw = { x: originX + Math.cos(angle) * ring, z: originZ + Math.sin(angle) * ring };
+        const point = this.terrain.nearestWalkable(raw.x, raw.z);
+        if (this.terrain.isWater(point.x, point.z)) continue;
+        const footprint = this.terrain.getFootprintStats(point.x, point.z, size * .52, 0, 3);
+        if (!footprint || footprint.blocked || footprint.heightRange > 1.2) continue;
+        const clash = this.buildings.some(building => Math.hypot(building.x-point.x, building.z-point.z) < building.radius + size * .78 + 3.5);
+        const resourceClash = this.resources.some(node => node.amount > 0 && Math.hypot(node.x-point.x, node.z-point.z) < node.radius + size * .5 + 1.5);
+        if (clash || resourceClash) continue;
+        const slope = footprint.heightRange || 0;
+        candidates.push({ ...point, score: Math.hypot(point.x-raw.x,point.z-raw.z)*1.8 + slope*5 + Math.hypot(point.x-originX,point.z-originZ)*.025 });
+      }
+      if (candidates.length) break;
+    }
+    candidates.sort((a,b)=>a.score-b.score);
+    return candidates[0] || null;
+  }
+
+  createStartingRoadNetwork() {
+    const townBuildings = this.buildings.filter(building => building.type === 'town' && building.complete);
+    for (const town of townBuildings) {
+      const linked = this.buildings.filter(building => building !== town && building.factionId === town.factionId && building.complete)
+        .sort((a,b)=>Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z));
+      for (const building of linked) this.createRoadLink(town, building);
+    }
+  }
+
+  createRoadLink(from, to) {
+    if (!from || !to || from.factionId !== to.factionId || this.decor.length > 1800) return 0;
+    const dx=to.x-from.x,dz=to.z-from.z,distance=Math.hypot(dx,dz);
+    if (distance < 15 || distance > 92) return 0;
+    const angle=Math.atan2(dx,dz),segments=Math.max(2,Math.floor(distance/4.8));
+    const roadMat=new THREE.MeshStandardMaterial({color:0x82755e,roughness:1});
+    const stoneMat=new THREE.MeshStandardMaterial({color:0xaaa18a,roughness:1});
+    const lampWood=new THREE.MeshStandardMaterial({color:0x443528,roughness:.95});
+    const lampGlass=new THREE.MeshStandardMaterial({color:0xffc56b,emissive:0xe98c2d,emissiveIntensity:1.15,roughness:.4});
+    for(let i=1;i<segments;i++){
+      const t=i/segments,x=from.x+dx*t,z=from.z+dz*t;
+      if(this.terrain.isWater(x,z))continue;
+      const height=this.terrain.getHeight(x,z)+.08;
+      const slab=new THREE.Mesh(new THREE.BoxGeometry(2.5,.11,4.65),roadMat);
+      slab.position.set(x,height,z);slab.rotation.y=angle;slab.receiveShadow=true;slab.castShadow=false;this.scene.add(slab);this.decor.push(slab);
+      for(const side of [-1,1]){
+        if(i%2===0){const pebble=new THREE.Mesh(new THREE.DodecahedronGeometry(.18,0),stoneMat);pebble.position.set(x+Math.cos(angle)*side*1.35,height+.09,z-Math.sin(angle)*side*1.35);pebble.scale.set(1,.45,.85);this.scene.add(pebble);this.decor.push(pebble);}
+      }
+      if(i%4===0 && this.decor.length<1780){
+        const lx=x+Math.cos(angle)*2.4,lz=z-Math.sin(angle)*2.4;
+        if(this.terrain.isWater(lx,lz))continue;
+        const lamp=new THREE.Group();lamp.position.set(lx,this.terrain.getHeight(lx,lz),lz);
+        const post=new THREE.Mesh(new THREE.CylinderGeometry(.07,.1,2.6,6),lampWood);post.position.y=1.3;lamp.add(post);
+        const cap=new THREE.Mesh(new THREE.BoxGeometry(.62,.15,.62),lampWood);cap.position.y=2.55;lamp.add(cap);
+        const glow=new THREE.Mesh(new THREE.SphereGeometry(.18,8,7),lampGlass);glow.position.y=2.22;lamp.add(glow);
+        lamp.traverse(object=>{if(object.isMesh){object.castShadow=false;object.receiveShadow=false;}});
+        this.scene.add(lamp);this.decor.push(lamp);
+      }
+    }
+    return segments;
+  }
+
   createStartingSettlement() {
     const { x, z } = this.playerStart;
     this.createBuilding('town', x, z, 'player', true);
-    this.createBuilding('house', x - 14, z - 4, 'player', true);
-    this.createBuilding('house', x + 14, z + 5, 'player', true);
-    this.createBuilding('farm', x - 18, z + 15, 'player', true);
-    this.createBuilding('farm', x + 18, z - 15, 'player', true);
-    this.createBuilding('storehouse', x - 21, z - 13, 'player', true);
-    this.createBuilding('barracks', x + 18, z + 15, 'player', true);
-    this.createBuilding('livestock', x - 28, z + 2, 'player', true);
-    [[-7, 5], [-8, -5], [-4, 9], [4, 8], [-9, 1], [6, -9], [11, 8], [-14, 12]].forEach(([dx, dz]) => this.createUnit('worker', x + dx, z + dz));
-    if (this.startArmy) {
-      this.createUnit('swordsman', x + 8, z + 2);
-      this.createUnit('swordsman', x + 10, z + 5);
-      this.createUnit('spearman', x + 8, z - 4);
-      this.createUnit('archer', x + 13, z - 1);
-      this.createUnit('archer', x + 14, z + 4);
-      this.createUnit('spearman', x + 16, z - 6);
-      this.createUnit('swordsman', x + 20, z - 2);
-      this.createUnit('archer', x + 22, z + 6);
+    for (const [index, type] of this.startBuildings.entries()) {
+      const point = this.findInitialBuildingSite(x, z, type, index, 'player');
+      if (point) this.createBuilding(type, point.x, point.z, 'player', true);
     }
-    const workers = this.units.filter(u => u.faction === 'player' && u.type === 'worker');
-    const wood = this.findResource('wood', x - 32, z + 16);
-    const food = this.findResource('food', x - 23, z - 18);
-    const stone = this.findResource('stone', x - 39, z - 4);
-    const farms = this.buildings.filter(b => b.faction === 'player' && b.type === 'farm');
-    const livestock = this.buildings.find(b => b.faction === 'player' && b.type === 'livestock');
-    if (workers[0] && wood) workers[0].order = { type: 'gather', target: wood };
-    if (workers[1] && food) workers[1].order = { type: 'gather', target: food };
-    if (workers[2] && stone) workers[2].order = { type: 'gather', target: stone };
-    if (workers[3] && farms[0]) workers[3].order = { type: 'farm', target: farms[0] };
-    if (workers[4] && farms[1]) workers[4].order = { type: 'farm', target: farms[1] };
-    if (workers[5] && livestock) workers[5].order = { type: 'farm', target: livestock };
-    if (workers[6] && wood) workers[6].order = { type: 'gather', target: wood };
-    if (workers[7] && food) workers[7].order = { type: 'gather', target: food };
+    const workers = [];
+    for (let i = 0; i < this.startWorkers; i++) { const angle = i * 2.399963, radius = 7 + (i % 3) * 2.2; workers.push(this.createUnit('worker', x + Math.cos(angle) * radius, z + Math.sin(angle) * radius)); }
+    const army = getStartingArmy(this.startArmyLevel);
+    army.forEach((type, index) => { const angle = (index / Math.max(1, army.length)) * Math.PI * 2; this.createUnit(type, x + Math.cos(angle) * 14, z + Math.sin(angle) * 14); });
+    const wood = this.findResource('wood', x - 32, z + 16), food = this.findResource('food', x - 23, z - 18), stone = this.findResource('stone', x - 39, z - 4);
+    const farms = this.buildings.filter(b => b.faction === 'player' && b.type === 'farm'), livestock = this.buildings.find(b => b.faction === 'player' && b.type === 'livestock');
+    workers.forEach((worker, index) => { if (index === 0 && wood) worker.order = { type: 'gather', target: wood }; else if (index === 1 && food) worker.order = { type: 'gather', target: food }; else if (index === 2 && stone) worker.order = { type: 'gather', target: stone }; else if (farms.length && index < 2 + farms.length && farms[index - 2]) worker.order = { type: 'farm', target: farms[index - 2] }; else if (livestock && index === 2 + farms.length) worker.order = { type: 'farm', target: livestock }; });
   }
 
   createEnemyCamp(start = this.enemyStart) {
     const { x, z, factionId } = start;
     this.createBuilding('town', x, z, 'enemy', true, factionId);
-    this.createBuilding('house', x + 12, z - 2, 'enemy', true, factionId);
-    this.createBuilding('farm', x + 15, z + 9, 'enemy', true, factionId);
-    this.createBuilding('barracks', x + 14, z - 10, 'enemy', true, factionId);
-    if (this.startArmy) {
-      for (let i = 0; i < 3; i++) this.createUnit('swordsman', x - 9 + i * 3, z - 9, 'enemy', factionId);
-      for (let i = 0; i < 2; i++) this.createUnit('spearman', x - 8 + i * 3, z - 15, 'enemy', factionId);
-      for (let i = 0; i < 2; i++) this.createUnit('archer', x - 3 + i * 3, z + 10, 'enemy', factionId);
-      this.createUnit('spearman', x - 14, z - 8, 'enemy', factionId);
-      this.createUnit('swordsman', x - 17, z - 11, 'enemy', factionId);
-      this.createUnit('archer', x + 2, z + 13, 'enemy', factionId);
+    for (const [index, type] of this.enemyStartBuildings.entries()) {
+      const point = this.findInitialBuildingSite(x, z, type, index, factionId);
+      if (point) this.createBuilding(type, point.x, point.z, 'enemy', true, factionId);
     }
-    const w1 = this.createUnit('worker', x + 5, z + 7, 'enemy', factionId);
-    const w2 = this.createUnit('worker', x + 7, z + 10, 'enemy', factionId);
-    const w3 = this.createUnit('worker', x + 9, z + 12, 'enemy', factionId);
-    const w4 = this.createUnit('worker', x + 11, z + 14, 'enemy', factionId);
-    const wood = this.findResource('wood', x + 33, z + 17);
-    const food = this.findResource('food', x + 23, z - 18);
-    const farm = this.buildings.find(b => b.faction === 'enemy' && b.factionId === factionId && b.type === 'farm');
-    if (wood) w1.order = { type: 'gather', target: wood };
-    if (farm) w2.order = { type: 'farm', target: farm };
-    const stone = this.findResource('stone', x - 30, z + 2);
-    const gold = this.findResource('gold', x + 30, z - 2);
-    if (stone) w3.order = { type: 'gather', target: stone };
-    if (gold) w4.order = { type: 'gather', target: gold };
+    const army = getStartingArmy(this.enemyStartArmyLevel);
+    army.forEach((type, index) => { const angle = (index / Math.max(1, army.length)) * Math.PI * 2; this.createUnit(type, x + Math.cos(angle) * 14, z + Math.sin(angle) * 14, 'enemy', factionId); });
+    const workers = [];
+    for (let i = 0; i < this.enemyStartWorkers; i++) { const angle = i * 2.399963, radius = 7 + (i % 3) * 2.2; workers.push(this.createUnit('worker', x + Math.cos(angle) * radius, z + Math.sin(angle) * radius, 'enemy', factionId)); }
+    const wood = this.findResource('wood', x + 33, z + 17), food = this.findResource('food', x + 23, z - 18), farm = this.buildings.find(b => b.faction === 'enemy' && b.factionId === factionId && b.type === 'farm'), stone = this.findResource('stone', x - 30, z + 2), gold = this.findResource('gold', x + 30, z - 2);
+    if (workers[0] && wood) workers[0].order = { type: 'gather', target: wood };
+    if (workers[1] && food) workers[1].order = { type: 'gather', target: food };
+    if (workers[2] && farm) workers[2].order = { type: 'farm', target: farm };
+    if (workers[3] && stone) workers[3].order = { type: 'gather', target: stone };
+    if (workers[4] && gold) workers[4].order = { type: 'gather', target: gold };
   }
 
   createScaffold(building) {
@@ -385,7 +483,7 @@ export class World {
   createAnimalsForBuilding(building) {
     if (building.animalsCreated) return;
     building.animalsCreated = true;
-    const kinds = ['cow', 'cow', 'sheep', 'sheep', 'pig', 'chicken', 'chicken'];
+    const kinds = building.type === 'stable' ? ['horse', 'horse', 'horse'] : ['cow', 'cow', 'sheep', 'sheep', 'pig', 'chicken', 'chicken'];
     kinds.forEach((kind, index) => {
       const angle = index * Math.PI * (3 - Math.sqrt(5));
       const radius = 6 + (index % 3) * 1.4;
@@ -405,7 +503,7 @@ export class World {
       animal.timer -= dt;
       if (animal.timer <= 0 || !animal.target) {
         const angle = animal.phase + (Math.random() - .5) * 2.5;
-        const radius = 4 + Math.random() * 5;
+        const radius = animal.wild ? 12 + Math.random() * 15 : 4 + Math.random() * 5;
         const tx = animal.home.x + Math.cos(angle) * radius;
         const tz = animal.home.z + Math.sin(angle) * radius;
         animal.target = this.terrain.nearestWalkable(tx, tz);

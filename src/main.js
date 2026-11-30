@@ -1,7 +1,6 @@
 import { FACTIONS, FACTION_KEYS } from './data/catalog.js';
 import { FLAG_ASSETS } from './data/assets.js';
 import { AchievementTracker, ACHIEVEMENT_DEFINITIONS } from './core/achievements.js';
-import { createObserverConfig } from './core/observer-mode.js';
 
 const menu=document.getElementById('start-screen');
 const gameShell=document.getElementById('game-shell');
@@ -52,11 +51,11 @@ const opponentProfiles=new Map();
 const botPalette=['#9b5548','#6a82a6','#9a7b45','#66815b','#8b668f','#4d8180','#ad744e','#777c8d'];
 let playerColorTouched=false;
 const toHex=value=>`#${(Number(value)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
-function defaultBotProfile(key,index){return {difficulty:'normal',color:key&&FACTIONS[key]?toHex(FACTIONS[key].color):botPalette[index%botPalette.length]};}
+function defaultBotProfile(key,index){return {difficulty:'normal',personality:['balanced','aggressor','economist','defender','opportunist'][index%5],color:key&&FACTIONS[key]?toHex(FACTIONS[key].color):botPalette[index%botPalette.length]};}
 function readBotSettingsFromDOM(){
   opponentBotSettings.querySelectorAll('[data-bot-key]').forEach(card=>{
     const key=card.dataset.botKey;
-    opponentProfiles.set(key,{difficulty:card.querySelector('[data-bot-difficulty]')?.value||'normal',color:card.querySelector('[data-bot-color]')?.value||botPalette[0]});
+    opponentProfiles.set(key,{difficulty:card.querySelector('[data-bot-difficulty]')?.value||'normal',personality:card.querySelector('[data-bot-personality]')?.value||'balanced',color:card.querySelector('[data-bot-color]')?.value||botPalette[0]});
   });
 }
 function checkedOpponentKeys(){return [...opponentList.querySelectorAll('select[data-opponent-faction]')].map(select=>select.value);}
@@ -66,7 +65,7 @@ function renderBotSettings(slots,randomMode){
     const profile=opponentProfiles.get(storeKey)||defaultBotProfile(randomMode?null:key,index);
     const name=randomMode?`Противник ${index+1} · случайная`:FACTIONS[key]?.name||'Противник';
     const flag=randomMode?'./assets/ui/minimap-frame.png':(FLAG_ASSETS[key]||FLAG_ASSETS.france);
-    return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${index+1}. ${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
+    return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${index+1}. ${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label>ХАРАКТЕР ИИ<select data-bot-personality><option value="balanced" ${profile.personality==='balanced'?'selected':''}>Сбалансированный</option><option value="aggressor" ${profile.personality==='aggressor'?'selected':''}>Завоеватель</option><option value="defender" ${profile.personality==='defender'?'selected':''}>Защитник</option><option value="economist" ${profile.personality==='economist'?'selected':''}>Экономист</option><option value="opportunist" ${profile.personality==='opportunist'?'selected':''}>Тактик</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
   }).join('');
 }
 function renderOpponentFactions(preferred=null){
@@ -185,7 +184,7 @@ function currentPartyConfig(mapDataOverride=undefined){
   const seed=Math.max(1,Math.floor(Number(document.getElementById('map-seed-input').value)||makeRandomSeed()));
   document.getElementById('map-seed-input').value=String(seed);
   const clientSettings=(()=>{try{return JSON.parse(localStorage.getItem('heroism1333-settings')||'null')||readClientSettings();}catch{return readClientSettings();}})();
-  const opponentSettings=opponentFactions.map((factionId,index)=>{const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(randomOpponents?null:factionId,index);return {factionId,difficulty:profile.difficulty,color:profile.color};});
+  const opponentSettings=opponentFactions.map((factionId,index)=>{const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(randomOpponents?null:factionId,index);return {factionId,randomFaction:randomOpponents,difficulty:profile.difficulty,personality:profile.personality||'balanced',color:profile.color};});
   const observerMode=observerModePending;
   const size=Math.max(Number(document.getElementById('map-size-select').value),limit>=10?2048:512);
   document.getElementById('map-size-select').value=String(size);
@@ -197,20 +196,24 @@ function currentPartyConfig(mapDataOverride=undefined){
     lakeCount:Number(document.getElementById('lake-count-slider').value),lakeSize:Number(document.getElementById('lake-size-slider').value),
     riverCount:Number(document.getElementById('river-count-slider').value),resourceDensity:Number(document.getElementById('resources-slider').value),forestDensity:Number(document.getElementById('forest-slider').value),
     startHour:document.getElementById('start-time-select').value==='random'?Math.floor(Math.random()*24):Number(document.getElementById('start-time-select').value),
-    startWeather:document.getElementById('start-weather-select').value,startArmy:document.getElementById('start-army-check').checked,
+    startWeather:document.getElementById('start-weather-select').value,
+    startArmy:document.getElementById('start-army-check').checked || document.getElementById('start-army-size-select').value!=='none',
+    startArmyLevel:document.getElementById('start-army-size-select').value==='none'&&document.getElementById('start-army-check').checked?'small':document.getElementById('start-army-size-select').value,
+    startWorkers:Number(document.getElementById('start-workers-select').value)||2,startBuildingPreset:document.getElementById('start-building-preset').value,startResources:document.getElementById('start-resources-select').value,
+    enemyStartWorkers:Number(document.getElementById('enemy-start-workers-select').value)||2,enemyStartBuildingPreset:document.getElementById('enemy-start-building-preset').value,enemyStartResources:document.getElementById('enemy-start-resources-select').value,enemyStartArmyLevel:document.getElementById('enemy-start-army-size-select').value,
     mapData:mapDataOverride===undefined?loadedMapData:mapDataOverride,clientSettings,opponentCount:limit
   };
 }
 async function startGame(mapDataOverride=undefined, configOverride=null){
-  if(activeGame)return;
+  if(activeGame){activeGame.dispose?.();activeGame=null;document.getElementById('continue-game-button').disabled=true;}
   const config=configOverride || currentPartyConfig(mapDataOverride);
   if(!config.opponentFactions.length){document.getElementById('start-error').textContent='Выберите хотя бы одного противника.';return;}
   document.getElementById('start-error').textContent='';
   const button=document.getElementById('start-game-button');button.disabled=true;button.textContent='Загрузка…';
   try{
     const {Game}=await import('./core/game.js');menu.classList.add('start-screen-hidden');gameShell.classList.remove('game-shell-start-hidden');
-    activeGame=new Game(viewport,config);
-  }catch(error){console.error('Heroism 1333 failed to start:',error);menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');document.getElementById('start-error').textContent=`Не удалось запустить игру: ${String(error?.message||error)}`;button.disabled=false;button.innerHTML='Начать игру <span>→</span>';}
+    activeGame=new Game(viewport,config);document.getElementById('continue-game-button').disabled=false;
+  }catch(error){console.error('Heroizm 1333 failed to start:',error);menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');document.getElementById('start-error').textContent=`Не удалось запустить игру: ${String(error?.message||error)}`;button.disabled=false;button.innerHTML='Начать игру <span>→</span>';}
 }
 document.getElementById('start-game-button').addEventListener('click',()=>startGame());
 
@@ -219,14 +222,25 @@ document.getElementById('start-observer-button').addEventListener('click',()=>{
   opponentCount.value='10';
   document.getElementById('random-opponents-check').checked=true;
   document.getElementById('observer-mode-note').classList.remove('hidden');
-  document.getElementById('start-army-check').checked=true;
+  document.getElementById('start-army-check').checked=false;
+  document.getElementById('start-army-size-select').value='none';
   mainPanel.classList.add('hidden');settingsPanel.classList.remove('hidden');optionsPanel.classList.add('hidden');
   renderOpponentFactions(opponentSlots);
   document.getElementById('start-game-button').textContent='Запустить наблюдение';
 });
+document.getElementById('continue-game-button').addEventListener('click',()=>{
+  if(!activeGame)return;
+  menu.classList.add('start-screen-hidden');gameShell.classList.remove('game-shell-start-hidden');activeGame.paused=false;
+});
+document.getElementById('exit-game-button').addEventListener('click',()=>{
+  if(!window.confirm('Выйти из Heroizm 1333?'))return;
+  activeGame?.dispose?.();activeGame=null;window.close();
+  document.getElementById('start-error').textContent='Браузер запретил закрытие вкладки. Её можно закрыть вручную.';
+});
+
 document.getElementById('training-mode-button').addEventListener('click',()=>{
   const base=currentPartyConfig();
-  const training={...base,trainingMode:true,observerMode:false,noFog:true,opponentFactions:['france'],opponentSettings:[{factionId:'france',difficulty:'easy',color:'#9b5548'}],opponentCount:1,startArmy:true,mapSize:1024};
+  const training={...base,trainingMode:true,observerMode:false,noFog:true,opponentFactions:['france'],opponentSettings:[{factionId:'france',difficulty:'easy',personality:'balanced',color:'#9b5548'}],opponentCount:1,startArmy:true,startArmyLevel:'small',mapSize:1024};
   startGame(undefined,training);
 });
 

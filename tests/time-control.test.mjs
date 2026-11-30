@@ -3,20 +3,20 @@ import assert from 'node:assert/strict';
 import { TIME_SPEEDS, normalizeTimeSpeed, nextTimeSpeed, getSimulationSteps } from '../src/core/time-control.js';
 
 test('time speed selector exposes a sensible set of slow and fast rates', () => {
-  assert.deepEqual(TIME_SPEEDS, [0.25, 0.5, 1, 2, 3, 4, 8, 16, 32, 64, 128]);
-  assert.equal(nextTimeSpeed(8), 0.25, 'normal mode keeps its legacy speed cycle');
-  assert.equal(nextTimeSpeed(8, 1, 128), 16, 'observer mode exposes accelerated speeds');
-  assert.equal(nextTimeSpeed(64, 1, 128), 128);
+  assert.deepEqual(TIME_SPEEDS, [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 48, 64, 96, 128]);
+  assert.equal(nextTimeSpeed(8), 10, 'normal and observer sessions share the full speed range');
+  assert.equal(nextTimeSpeed(8, 1, 128), 10, 'speed selector preserves the requested intermediate steps');
+  assert.equal(nextTimeSpeed(64, 1, 128), 96);
   assert.equal(normalizeTimeSpeed(1), 1);
   assert.equal(normalizeTimeSpeed('bad'), 1);
   assert.equal(normalizeTimeSpeed(3.4), 3);
 });
 
 test('time speed cycles in both directions and wraps', () => {
-  assert.equal(nextTimeSpeed(1), 2);
-  assert.equal(nextTimeSpeed(1, -1), 0.5);
-  assert.equal(nextTimeSpeed(8), 0.25);
-  assert.equal(nextTimeSpeed(0.25, -1), 8);
+  assert.equal(nextTimeSpeed(1), 1.5);
+  assert.equal(nextTimeSpeed(1, -1), 0.75);
+  assert.equal(nextTimeSpeed(8), 10);
+  assert.equal(nextTimeSpeed(0.25, -1), 128);
 });
 
 test('simulation delta is split into safe substeps at maximum speed', () => {

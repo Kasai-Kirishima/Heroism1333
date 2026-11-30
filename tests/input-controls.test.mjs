@@ -19,10 +19,10 @@ test('game settings allow unlimited FPS by default and re-fit the renderer when 
 
 test('starting settlement assigns all initial workers to active jobs', async () => {
   const source = await readFile(new URL('../src/core/world.js', import.meta.url), 'utf8');
-  assert.match(source, /workers\[4\].*farms\[1\]/);
-  assert.match(source, /workers\[5\].*livestock/);
-  assert.match(source, /workers\[6\].*wood/);
-  assert.match(source, /workers\[7\].*food/);
+  assert.match(source, /this\.startWorkers = Math\.max\(2/);
+  assert.match(source, /this\.startBuildings = getStartingBuildings\(config\.startBuildingPreset \|\| 'minimal'/);
+  assert.match(source, /index === 0 && wood/);
+  assert.match(source, /index === 1 && food/);
 });
 
 test('construction animation preserves faction model scale', async () => {
@@ -47,10 +47,13 @@ test('party setup exposes per-bot difficulty and color, sixteen slots and a trai
 test('in-game pause menu contains resume, graphics settings and main-menu actions', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const hud = await readFile(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(html, /id="pause-resume"/);
   assert.match(html, /id="pause-options"/);
   assert.match(html, /id="pause-main-menu"/);
-  assert.match(hud, /pause-main-menu[\s\S]*window\.location\.reload/);
+  assert.match(hud, /pause-main-menu[\s\S]*start-screen/);
+  assert.match(main, /continue-game-button[\s\S]*activeGame\.paused=false/);
+  assert.match(main, /exit-game-button/);
 });
 
 test('building palette uses a scrollable multi-row grid and supports flattening', async () => {

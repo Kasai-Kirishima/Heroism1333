@@ -12,7 +12,9 @@ test('observer match contains ten unique AI factions, no human side, and no fog'
   assert.equal(config.observerMode, true);
   assert.equal(config.noFog, true);
   assert.equal(config.playerFaction, null);
-  assert.equal(config.startArmy, true);
+  assert.equal(config.startArmy, false, 'observer matches use the configured no-army default');
+  assert.equal(config.enemyStartArmyLevel, 'none');
+  assert.equal(config.enemyStartWorkers, 2);
   assert.equal(config.opponentFactions.length, 10);
   assert.equal(new Set(config.opponentFactions).size, 10);
   assert.equal(config.opponentSettings.length, 10);
@@ -67,4 +69,13 @@ test('observer configuration supports sixteen opponents and does not ban repeate
   assert.equal(config.opponentFactions[2], 'england');
   assert.equal(config.opponentSettings[1].difficulty, 'hard');
   assert.equal(config.mapSize, 3072);
+});
+
+
+test('observer matches preserve independent enemy start settings', () => {
+  const config = createObserverConfig({ mapSize: 1024, enemyStartWorkers: 6, enemyStartBuildingPreset: 'military', enemyStartResources: 'abundant', enemyStartArmyLevel: 'standard' }, roster.slice(0, 2));
+  assert.equal(config.enemyStartWorkers, 6);
+  assert.equal(config.enemyStartBuildingPreset, 'military');
+  assert.equal(config.enemyStartResources, 'abundant');
+  assert.equal(config.enemyStartArmyLevel, 'standard');
 });

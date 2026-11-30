@@ -1,4 +1,5 @@
-import { RESOURCES, BUILDINGS, BUILDING_CATEGORIES, UNITS, FACTIONS } from '../data/catalog.js';
+import { RESOURCES, BUILDINGS, BUILDING_CATEGORIES, UNITS, FACTIONS, getFactionBuildingName } from '../data/catalog.js';
+import { rankScoreLedger, SCORE_EVENTS } from '../core/score-system.js';
 import { FLAG_ASSETS, RESOURCE_ICON_ASSETS, BUILDING_ICON_ASSETS, UNIT_ICON_ASSETS, ACTION_ICON_ASSETS, ENVIRONMENT_ICON_ASSETS } from '../data/assets.js';
 import { ACHIEVEMENT_DEFINITIONS } from '../core/achievements.js';
 import { TECHNOLOGIES, canStartResearch } from '../core/research.js';
@@ -43,7 +44,12 @@ export class HUD {
     const resumeGame = () => { if (game.paused) game.togglePause(); else pauseOverlay?.classList.add('hidden'); };
     document.getElementById('pause-resume')?.addEventListener('click', resumeGame);
     document.getElementById('pause-close')?.addEventListener('click', resumeGame);
-    document.getElementById('pause-main-menu')?.addEventListener('click', () => window.location.reload());
+    document.getElementById('pause-main-menu')?.addEventListener('click', () => {
+      game.paused=true;pauseOverlay?.classList.add('hidden');optionsOverlay?.classList.add('hidden');
+      document.getElementById('game-shell')?.classList.add('game-shell-start-hidden');
+      document.getElementById('start-screen')?.classList.remove('start-screen-hidden');
+      document.getElementById('continue-game-button')?.removeAttribute('disabled');
+    });
     document.getElementById('pause-options')?.addEventListener('click', () => {
       const settings = game.config.clientSettings || {};
       document.getElementById('ingame-graphics-quality').value = settings.graphicsQuality || 'medium';
@@ -67,6 +73,17 @@ export class HUD {
       optionsOverlay?.classList.add('hidden'); pauseOverlay?.classList.remove('hidden');
     });
     document.getElementById('speed-button')?.addEventListener('change', event => game.setSpeed(Number(event.target.value)));
+    this.observerDashboard = document.getElementById('observer-dashboard');
+    document.getElementById('observer-dashboard-open')?.addEventListener('click',()=>this.toggleObserverDashboard(true));
+    document.getElementById('observer-dashboard-close')?.addEventListener('click',()=>this.toggleObserverDashboard(false));
+    this.observerDashboard?.addEventListener('click',event=>{if(event.target===this.observerDashboard)this.toggleObserverDashboard(false);});
+    this.observerDashboard?.addEventListener('click',event=>{const row=event.target.closest('[data-observer-focus]');if(row){game.focusFaction(row.dataset.observerFocus);this.toggleObserverDashboard(false);}});
+    ['observer-sort','observer-filter'].forEach(id=>document.getElementById(id)?.addEventListener('change',()=>this.updateObserverDashboard()));
+    document.getElementById('observer-search')?.addEventListener('input',()=>this.updateObserverDashboard());
+    this.scoreboardOverlay=document.getElementById('scoreboard-overlay');
+    document.getElementById('scoreboard-button')?.addEventListener('click',()=>this.toggleScoreboard(true));
+    document.getElementById('scoreboard-close')?.addEventListener('click',()=>this.toggleScoreboard(false));
+    this.scoreboardOverlay?.addEventListener('click',event=>{if(event.target===this.scoreboardOverlay)this.toggleScoreboard(false);});
     document.getElementById('help-button')?.addEventListener('click', () => document.getElementById('help-popover')?.classList.toggle('hidden'));
     document.getElementById('close-help')?.addEventListener('click', () => document.getElementById('help-popover')?.classList.add('hidden'));
     document.getElementById('achievements-button')?.addEventListener('click', () => this.toggleAchievements(true));
@@ -117,6 +134,8 @@ export class HUD {
       if (action === 'build') game.beginBuild(arg);
       else if (action === 'train') game.trainUnit(arg);
       else if (action === 'repair-building') game.commandRepairBuilding();
+      else if (action === 'transport-load') game.commandLoadTransport();
+      else if (action === 'transport-unload') game.commandUnloadTransport();
       else if (action === 'upgrade-building') game.startBuildingUpgrade();
       else if (action === 'toggle-quarantine') game.toggleQuarantine();
       else if (action === 'armor-upgrade') game.upgradeSelectedArmor(arg);
@@ -242,33 +261,71 @@ export class HUD {
     this.updateAchievementBadge(game.achievements);
   }
 
+  toggleObserverDashboard(open) {
+    this.observerDashboard?.classList.toggle('hidden', !open);
+    this.observerDashboard?.setAttribute('aria-hidden', String(!open));
+    if (open) this.updateObserverDashboard();
+  }
+
   updateObserverDashboard() {
     if (!this.game.config.observerMode || !this.observerPanel) return;
-    const alive = this.game.world.opponentFactions.filter(key => this.game.world.buildings.some(b => b.type === 'town' && b.factionId === key));
-    const units = this.game.world.units.length;
-    const buildings = this.game.world.buildings.length;
+    const activeIds = this.game.world.opponentFactions.filter(id => this.game.world.buildings.some(b => b.type === 'town' && b.factionId === id && b.hp > 0));
+    const allUnits = this.game.world.units.filter(unit => unit.alive);
+    const allBuildings = this.game.world.buildings.filter(building => building.hp > 0);
     const summary = document.getElementById('observer-summary');
-    if (summary) summary.textContent = `В строю: ${alive.length}/${this.game.world.opponentFactions.length} · Юниты: ${units} · Постройки: ${buildings}`;
+    if (summary) summary.textContent = `Активны: ${activeIds.length}/${this.game.world.opponentFactions.length} · Юниты: ${allUnits.length} · Постройки: ${allBuildings.length}`;
     const list = document.getElementById('observer-rank-list');
     if (!list) return;
-    const rows = this.game.world.opponentFactions.map(factionId => {
-      const bots = this.game.world.opponentSettings.find(entry => entry.factionId === factionId);
-      const factionUnits = this.game.world.units.filter(unit => unit.factionId === factionId && unit.alive);
-      const combat = factionUnits.filter(unit => unit.type !== 'worker').length;
-      const town = this.game.world.buildings.some(building => building.type === 'town' && building.factionId === factionId);
-      const buildingsCount = this.game.world.buildings.filter(building => building.factionId === factionId).length;
-      const power = combat * 1.2 + buildingsCount * 2 + (town ? 18 : 0);
-      return { factionId, bots, combat, town, buildingsCount, power };
-    }).sort((a, b) => Number(b.town) - Number(a.town) || b.power - a.power);
-    list.innerHTML = rows.map((row, index) => {
-      const color = `#${(Number(row.bots?.color ?? 0x778899) >>> 0).toString(16).padStart(6,'0').slice(-6)}`;
-      const difficulty = ({easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'})[row.bots?.difficulty] || 'Средняя';
-      const key = row.bots?.factionKey || baseFactionKey(row.factionId);
-      const flag = FLAG_ASSETS[key] || '';
-      const sameFactionIndex = rows.slice(0, index).filter(item => (item.bots?.factionKey || baseFactionKey(item.factionId)) === key).length;
-      const label = `${factionLabel(key)}${sameFactionIndex ? ` · ${sameFactionIndex + 1}` : ''}`;
-      return `<button type="button" class="observer-rank-row ${row.town ? '' : 'eliminated'}" data-observer-focus="${row.factionId}" ${row.town ? '' : 'disabled'}><span class="observer-rank-number">${index + 1}</span><span class="observer-rank-color" style="background:${color}"></span>${flag ? `<img src="${flag}" alt="" loading="lazy">` : ''}<span class="observer-rank-name"><strong>${label}</strong><small>${row.town ? difficulty : 'Выбыла'}</small></span><span class="observer-rank-power"><b>${row.combat}</b><small>войск</small></span></button>`;
-    }).join('');
+    const sort = document.getElementById('observer-sort')?.value || 'score';
+    const filter = document.getElementById('observer-filter')?.value || 'all';
+    const query = (document.getElementById('observer-search')?.value || '').trim().toLocaleLowerCase('ru');
+    let rows = activeIds.map(factionId => {
+      const bot = this.game.world.opponentSettings.find(entry => entry.factionId === factionId);
+      const factionUnits = allUnits.filter(unit => unit.factionId === factionId);
+      const combat = factionUnits.filter(unit => unit.type !== 'worker' && UNITS[unit.type]?.role !== 'naval').length;
+      const ships = factionUnits.filter(unit => UNITS[unit.type]?.role === 'naval').length;
+      const buildings = allBuildings.filter(building => building.factionId === factionId);
+      const score = this.game.scores.get(factionId)?.total || 0;
+      const strategy = this.game.world.aiByFaction.get(factionId)?.strategy || 'economy';
+      const power = combat * 1.2 + ships * 2.8 + buildings.length * 2 + 18;
+      return { factionId, bot, combat, ships, buildings: buildings.length, score, power, strategy };
+    });
+    if (filter === 'military') rows = rows.filter(row => row.combat > 0);
+    if (filter === 'economy') rows = rows.filter(row => ['economy','expansion'].includes(row.strategy));
+    if (filter === 'naval') rows = rows.filter(row => row.ships > 0 || row.strategy === 'naval');
+    if (query) rows = rows.filter(row => factionLabel(row.bot?.factionKey || baseFactionKey(row.factionId)).toLocaleLowerCase('ru').includes(query));
+    rows.sort((a,b)=>sort==='name'?factionLabel(a.bot?.factionKey||a.factionId).localeCompare(factionLabel(b.bot?.factionKey||b.factionId),'ru'):sort==='power'?b.power-a.power:sort==='buildings'?b.buildings-a.buildings:b.score-a.score);
+    list.innerHTML = rows.map((row,index)=>{
+      const color=`#${(Number(row.bot?.color??0x778899)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
+      const difficulty=({easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'})[row.bot?.difficulty]||'Средняя';
+      const key=row.bot?.factionKey||baseFactionKey(row.factionId),flag=FLAG_ASSETS[key]||'';
+      const label=row.bot?.randomFaction?`Случайная фракция · ${factionLabel(key)}`:factionLabel(key),strategyLabel=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[row.strategy]||'Сбалансированная';
+      return `<button type="button" class="observer-rank-row" data-observer-focus="${esc(row.factionId)}"><span class="observer-rank-number">${index+1}</span><span class="observer-rank-color" style="background:${color}"></span>${flag?`<img src="${flag}" alt="" loading="lazy">`:''}<span class="observer-rank-name"><strong>${esc(label)}</strong><small>${difficulty} · ${strategyLabel}</small></span><span class="observer-rank-power"><b>${fmt(row.score)}</b><small>очков</small></span><span class="observer-rank-power"><b>${row.combat}</b><small>войск · ${row.ships} суд.</small></span><span class="observer-rank-power"><b>${row.buildings}</b><small>зданий</small></span></button>`;
+    }).join('') || '<div class="observer-empty">Нет активных фракций, подходящих под фильтр.</div>';
+    const detail=document.getElementById('observer-dashboard-summary');
+    if(detail)detail.textContent=`Активно ${activeIds.length} из ${this.game.world.opponentFactions.length} цивилизаций · список обновляется по ходу партии`;
+  }
+
+  toggleScoreboard(open) {
+    this.scoreboardOverlay?.classList.toggle('hidden', !open);
+    this.scoreboardOverlay?.setAttribute('aria-hidden', String(!open));
+    if (open) this.updateScoreboard();
+  }
+
+  updateScoreboard() {
+    const host=document.getElementById('scoreboard-list'); if(!host)return;
+    const ids=[...(this.game.playerFaction?[this.game.playerFaction]:[]),...this.game.world.opponentFactions];
+    const ranked=rankScoreLedger(this.game.scores,ids);
+    host.innerHTML=ranked.map((row,index)=>{
+      const bot=this.game.world.opponentSettings.find(entry=>entry.factionId===row.factionId);
+      const player=row.factionId===this.game.playerFaction;
+      const key=player?this.game.playerFaction:(bot?.factionKey||baseFactionKey(row.factionId));
+      const positive=Object.entries(row.breakdown||{}).filter(([,value])=>value>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
+      const negative=Object.entries(row.breakdown||{}).filter(([,value])=>value<0).sort((a,b)=>a[1]-b[1]).slice(0,2);
+      const recent=(row.events||[]).slice(-3).reverse().map(item=>`${esc(item.label)} <b class="${item.delta>=0?'score-plus':'score-minus'}">${item.delta>=0?'+':''}${item.delta}</b>`).join(' · ');
+      return `<article class="score-row ${player?'score-player':''}"><div class="score-rank">${index+1}</div><div class="score-faction"><strong>${esc(factionLabel(key))}${player?' · Игрок':' · ИИ'}</strong><small>${positive.map(([event,value])=>`${esc(SCORE_EVENTS[event]?.label||event)} +${value}`).join(' · ')||'Пока нет наград'}${negative.length?` · ${negative.map(([event,value])=>`${esc(SCORE_EVENTS[event]?.label||event)} ${value}`).join(' · ')}`:''}</small><small class="score-recent">${recent||'История действий появится во время матча'}</small></div><div class="score-total">${fmt(row.total)}<small>очков</small></div></article>`;
+    }).join('')||'<p class="observer-empty">Стороны пока не набрали очков.</p>';
+    const summary=document.getElementById('score-summary'); if(summary)summary.textContent=`Суммарно: ${fmt(ranked.reduce((sum,row)=>sum+row.total,0))} · начисление за развитие, исследование, бой и территорию; штрафы за потери и долгую остановку`;
   }
 
   setStatus(message) { if (this.status) this.status.textContent = message; }
@@ -435,7 +492,7 @@ export class HUD {
     const builders = entity.complete ? 0 : this.game.world.units.filter(unit => unit.order?.type === 'build' && unit.order.target === entity).length;
     const detail = entity.type === 'town' ? ` · ${TOWN_SPECIALIZATIONS[entity.specialization||'balanced']?.label||'Смешанный город'}` : '';
     const tier = entity.upgraded ? ' · Каменное здание' : '';
-    this.selection.innerHTML = `<div class="selected-card"><div class="selected-portrait">${this.iconMarkup(BUILDING_ICON_ASSETS[entity.type], def.icon, def.name)}</div><div class="selected-details"><h3>${def.name}</h3><div class="role">${factionName(entity)} · ${state}${esc(detail)}${tier}</div><div class="statline"><i style="width:${entity.complete ? ratio : progress}%"></i></div><div class="stat-caption"><span>${entity.complete ? 'Прочность' : `Рабочих: ${builders}`}</span><span>${entity.complete ? `${Math.ceil(entity.hp)} / ${entity.maxHp}` : `${progress}%`}</span></div>${!entity.complete ? `<div class="construction-progress"><i style="width:${progress}%"></i></div>` : ''}</div></div>`;
+    this.selection.innerHTML = `<div class="selected-card"><div class="selected-portrait">${this.iconMarkup(BUILDING_ICON_ASSETS[entity.type], def.icon, def.name)}</div><div class="selected-details"><h3>${getFactionBuildingName(entity.factionId,entity.type)}</h3><div class="role">${factionName(entity)} · ${state}${esc(detail)}${tier}</div><div class="statline"><i style="width:${entity.complete ? ratio : progress}%"></i></div><div class="stat-caption"><span>${entity.complete ? 'Прочность' : `Рабочих: ${builders}`}</span><span>${entity.complete ? `${Math.ceil(entity.hp)} / ${entity.maxHp}` : `${progress}%`}</span></div>${!entity.complete ? `<div class="construction-progress"><i style="width:${progress}%"></i></div>` : ''}</div></div>`;
   }
 
   toggleResearch(open = true) {
@@ -565,7 +622,7 @@ export class HUD {
       const categories = [['all', { name: 'Все', icon: '▦' }], ...Object.entries(BUILDING_CATEGORIES)];
       html += `<div class="build-category-tabs">${categories.map(([key, value]) => `<button data-build-category="${key}" class="build-category-tab ${this.buildCategory === key ? 'active' : ''}" title="${value.name}">${value.icon}<span>${value.name}</span></button>`).join('')}</div>`;
       const types = this.buildCategory === 'all' ? Object.keys(BUILDINGS) : BUILDING_CATEGORIES[this.buildCategory]?.types || [];
-      html += `<div class="build-catalog-grid">${types.map(type => { const def = BUILDINGS[type]; return this.button(def.icon, def.name, this.costText(this.game.getBuildingCost(type)), 'build', type, this.game.canAfford(this.game.getBuildingCost(type))); }).join('')}</div>`;
+      html += `<div class="build-catalog-grid">${types.map(type => { const def = BUILDINGS[type]; return this.button(def.icon, getFactionBuildingName(this.game.playerFaction, type), this.costText(this.game.getBuildingCost(type)), 'build', type, this.game.canAfford(this.game.getBuildingCost(type))); }).join('')}</div>`;
     } else if (!list.length) {
       // The empty state is a command palette, not the full building catalogue.
       this.commandTitle.textContent = 'Управление поселением';
@@ -577,7 +634,7 @@ export class HUD {
       html += this.button('◎', 'Пауза', 'Space', 'pause', '', true);
     } else if (list.length === 1 && this.game.world.buildings.includes(list[0])) {
       const building = list[0];
-      this.commandTitle.textContent = BUILDINGS[building.type]?.name || 'Постройка';
+      this.commandTitle.textContent = getFactionBuildingName(building.factionKey || building.factionId, building.type);
       if (building.faction === 'player' && building.complete) {
         const trainMap = {
           town: ['worker'],
@@ -588,7 +645,8 @@ export class HUD {
           cavalry: ['lightCavalry', 'heavyCavalry', 'horseArcher'],
           temple: ['monk', 'musician'],
           infirmary: ['medic'],
-          workshop: ['catapult', 'ballista', 'trebuchet', 'batteringRam']
+          workshop: ['catapult', 'ballista', 'trebuchet', 'batteringRam'],
+          port: ['tradeShip','transportShip'], shipyard: ['tradeShip','transportShip','warGalley']
         };
         for (const type of trainMap[building.type] || []) {
           const def = UNITS[type];
@@ -631,6 +689,8 @@ export class HUD {
       if (canCommand) {
         const combatCount = units.filter(unit => unit.type !== 'worker').length;
         const workerCount = units.filter(unit => unit.type === 'worker').length;
+        const transports = units.filter(unit=>unit.type==='transportShip');
+        if(transports.length){const aboard=transports.reduce((sum,ship)=>sum+(ship.passengers?.length||0),0);html+=this.button('⚓','Погрузить рядом стоящих','Вместимость 6 на корабль','transport-load','',transports.some(ship=>(ship.passengers?.length||0)<(UNITS.transportShip.capacity||6)));if(aboard)html+=this.button('↗',`Высадить пассажиров · ${aboard}`,'Найти ближайший берег','transport-unload','',true);}
         if (list.some(entity => this.game.world.buildings.includes(entity) && entity.type === 'officerAcademy' && entity.complete) && units.some(unit => unit.type !== 'worker' && !unit.isOfficer)) html += this.button('🎖️', 'Повысить офицера', '50 золота', 'promote-officer', '', this.game.resources.gold >= 50);
         html += `<div class="army-command-meta"><span>Построение: ${this.game.formation}</span><button data-action="formation">Сменить · Q</button><span>Тактика: ${this.game.stance}</span><button data-action="stance">Сменить · C</button></div>`;
         if (combatCount && this.game.world.buildings.some(building => building.factionId === this.game.playerFaction && building.type === 'smithy' && building.complete)) {

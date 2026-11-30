@@ -490,7 +490,7 @@
 .prisoner-row{display:flex;align-items:center;gap:7px;padding:8px 10px;background:rgba(15,22,25,.7);border-radius:8px;}.prisoner-row>span{display:grid;gap:3px;flex:1;}.prisoner-row strong{font-size:12px;color:#e6d9bb;}.prisoner-row small{font-size:10px;color:#aaa99d;}
 @media(max-width:720px){.feature-modal-card{padding:17px;width:97vw;max-height:92vh;}.diplomacy-row{grid-template-columns:10px 1fr;}.diplomacy-actions{grid-column:2;justify-content:flex-start;}.prisoner-row{flex-wrap:wrap;}.prisoner-row>span{flex-basis:100%;}}
 
-/* v0.10.0: additional economy details, settlement specialisation and stone upgrades. */
+/* v0.11.0: observer, score, civilization, bridge and speed update styles build on this base. */
 .resource-strip{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#806b48 transparent;min-width:0;padding:0 2px}
 .resource{flex:0 0 auto;min-width:76px}
 .town-specialization-card,.market-trade-card{margin:8px 0;padding:10px;border:1px solid rgba(201,167,106,.28);border-radius:6px;background:linear-gradient(135deg,#202e31,#141e22)}

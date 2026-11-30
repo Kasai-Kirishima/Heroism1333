@@ -8,9 +8,11 @@ import { HUD } from '../ui/hud.js';
 import { FogOfWar } from './fog.js';
 import { Environment } from './environment.js';
 import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock } from './ai-balance.js';
-import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget } from './ai-brain.js';
+import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget, chooseAdaptiveStrategy, getStrategyTraits, getAISpecialization } from './ai-brain.js';
 import { AchievementTracker } from './achievements.js';
-import { nextTimeSpeed, normalizeTimeSpeed, getSimulationSteps } from './time-control.js';
+import { nextTimeSpeed, normalizeTimeSpeed } from './time-control.js';
+import { createScoreLedger, recordScoreEvent, rankScoreLedger } from './score-system.js';
+import { getStartingResources } from './start-config.js';
 import { findPathAStar } from './navigation.js';
 import { createSquadGroup, createParentArmyGroup, collectGroupUnitIds, findUnitGroupAtLevel, disbandArmyGroup as disbandArmyGroupRecord, addUnitsToSquad, detachUnitFromSquad, handleArmyCommanderLoss } from './army-organization.js';
 import { TECHNOLOGIES, createResearchState, startResearch as startTechnologyResearch, advanceResearch, getResearchBonuses, chooseAIResearch } from './research.js';
@@ -36,10 +38,12 @@ export class Game {
     const factionIds = [...(this.playerFaction ? [this.playerFaction] : []), ...this.world.opponentFactions];
     this.researchStates = new Map(factionIds.map(id => [id, createResearchState(id)]));
     this.diplomacy = createDiplomacyState(factionIds, 'war');
+    this.scores = createScoreLedger(factionIds);
+    this.simulationAccumulator = 0; this.simulationMaxStepsPerFrame = 180;
     this.prisoners = []; this.researchTimer = 0; this.diseaseTimer = 0; this.diplomacyTimer = 0; this.eventTimer = 0; this.lastDiseaseNotice = -Infinity; this.droughtTimer = 0; this.worldEventSequence = 0;
     this.fog = new FogOfWar(this.scene, this.terrain, this.world);
     if (this.config.observerMode || this.config.noFog) this.fog.disable();
-    this.resources = { food: 260, wood: 390, stone: 220, gold: 130, iron: 35, coal: 22, horses: 8, leather: 14, grain: 95, meat: 22, milk: 18, fish: 0, vegetables: 42, herbs: 4, salt: 2 };
+    this.resources = getStartingResources(this.config.startResources || 'normal');
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
     this.cameraTarget = new THREE.Vector3(this.config.observerMode ? 0 : this.world.playerStart.x, 0, this.config.observerMode ? 0 : this.world.playerStart.z);
     this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.43 : 1.39; this.cameraDistance = this.config.observerMode ? Math.max(330, this.mapSize * 1.22) : Math.min(112, Math.max(78, this.mapSize * .31));
@@ -57,23 +61,36 @@ export class Game {
     if (!this.config.observerMode) this.achievements.record('matchStarted', {}, this.achievementContext());
     this.applyCamera(); this.bind();
     this.hud.renderCommands(); this.hud.updateMinimap();
-    this.animate = this.animate.bind(this); requestAnimationFrame(this.animate);
+    this.animate = this.animate.bind(this); this.rafId = requestAnimationFrame(this.animate);
     this.hud.toast('Игра началась.');
   }
 
   bind() {
-    window.addEventListener('resize', () => fitRenderer(this.camera, this.renderer, this.viewport));
+    this.eventController = new AbortController();
+    const signal = this.eventController.signal;
+    window.addEventListener('resize', () => fitRenderer(this.camera, this.renderer, this.viewport), { signal });
     this.renderer.domElement.addEventListener('pointermove', e => {
       if (this.ghost) {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this.updateGhostPointer({ x: ((e.clientX - rect.left) / rect.width) * 2 - 1, y: -((e.clientY - rect.top) / rect.height) * 2 + 1 });
       }
-    });
+    }, { signal });
+  }
+
+  recordScore(factionId, event, meta = {}) {
+    if (!factionId) return null;
+    const row = recordScoreEvent(this.scores, factionId, event, { ...meta, at: meta.at ?? this.elapsed });
+    if (row) {
+      this.hud?.updateScoreboard?.();
+      this.hud?.updateObserverDashboard?.();
+    }
+    return row;
   }
 
   animate(now) {
+    if(this.destroyed)return;
     // Queue the next frame first: one broken AI tick must never freeze the render loop.
-    requestAnimationFrame(this.animate);
+    this.rafId = requestAnimationFrame(this.animate);
     try {
       const frameDelta = Math.max(0, (now - this.lastTime) / 1000);
       const dt = Math.min(frameDelta, .05);
@@ -82,9 +99,22 @@ export class Game {
       this.fogTimer += dt;
       if (this.fogTimer >= .55) { this.fogTimer = 0; this.fog.update(); }
       if (!this.paused && !this.gameOver) {
-        for (const scaledStep of getSimulationSteps(frameDelta, this.speed, { maxStep: this.config.observerMode ? .45 : 1 / 30 })) {
-          try { this.stepSimulation(scaledStep); }
+        // Keep simulation time in an accumulator. Low FPS may slow visible progress,
+        // but it must never silently discard elapsed game time or freeze the speed selector.
+        this.simulationAccumulator += Math.min(frameDelta, .30) * this.speed;
+        const maxStep = this.speed >= 96 ? .25 : this.speed >= 48 ? .18 : this.speed >= 24 ? .12 : this.speed >= 8 ? .08 : (this.config.observerMode ? .16 : 1 / 30);
+        let steps = 0;
+        while (this.simulationAccumulator >= maxStep && steps < this.simulationMaxStepsPerFrame) {
+          try { this.stepSimulation(maxStep); }
           catch (error) { console.error('Simulation tick recovered:', error); this.hud?.setStatus('Симуляция восстановлена.'); }
+          this.simulationAccumulator -= maxStep; steps++;
+        }
+        // Small remainder keeps sub-step movement smooth. A larger backlog is retained
+        // for later frames and processed gradually instead of triggering an FPS spiral.
+        if (steps < this.simulationMaxStepsPerFrame && this.simulationAccumulator > 1e-7) {
+          const remainder = this.simulationAccumulator;
+          try { this.stepSimulation(remainder); } catch (error) { console.error('Simulation remainder recovered:', error); }
+          this.simulationAccumulator = 0;
         }
       }
       this.healthTimer += dt;
@@ -165,7 +195,7 @@ export class Game {
     this.buildingGridTimer += dt;
     if (!this.buildingSpatialGrid.size || this.buildingGridTimer >= .9) { this.rebuildBuildingSpatialIndex(); this.buildingGridTimer = 0; }
     for (const u of units) {
-      if (!u.alive) continue;
+      if (!u.alive || u.transportedBy) continue;
       u._nextThinkAt ??= this.elapsed + ((u.id * .173) % .9);
       if (this.elapsed >= u._nextThinkAt) {
         try { if (u.faction === 'enemy') this.enemyThink(u); else this.playerAutoDefend(u); }
@@ -270,7 +300,7 @@ export class Game {
     const grid = new Map();
     const cell = this.unitSpatialCell;
     for (const unit of this.world.units) {
-      if (!unit.alive) continue;
+      if (!unit.alive || unit.transportedBy) continue;
       const gx = Math.floor(unit.x / cell), gz = Math.floor(unit.z / cell);
       const key = `${gx},${gz}`;
       let bucket = grid.get(key);
@@ -325,11 +355,21 @@ export class Game {
     return result;
   }
 
+  isBridgeAt(x, z) {
+    return this.world.buildings.some(b => {
+      if (b.type !== 'bridge' || !b.complete) return false;
+      const dx=x-b.x,dz=z-b.z,angle=b.mesh?.rotation?.y||0;
+      const along=dx*Math.sin(angle)+dz*Math.cos(angle),across=dx*Math.cos(angle)-dz*Math.sin(angle);
+      return Math.abs(along)<7.6 && Math.abs(across)<2.25;
+    });
+  }
+
   canOccupyUnitPosition(unit, x, z) {
-    if (!this.terrain.isWalkable(x, z)) return false;
+    if (!this.terrain.isWalkable(x, z) && !this.isBridgeAt(x,z)) return false;
     const unitRadius = unit.radius ?? .72;
     // Buildings are solid obstacles for every unit, including friendly units.
     for (const building of this.nearbyBuildings(x, z, unitRadius + 42)) {
+      if (building.type === 'bridge') continue;
       const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
       const dx = x - building.x, dz = z - building.z;
       if (dx * dx + dz * dz < minDistance * minDistance) return false;
@@ -346,6 +386,16 @@ export class Game {
   }
 
   moveTowards(u, tx, tz, dt, stopDistance = .5) {
+    if (UNITS[u.type]?.role === 'naval') {
+      let goal = this.terrain.isWater(tx, tz) ? { x: tx, z: tz } : this.world.findNearestWater(tx, tz, 80);
+      if (!this.terrain.isWater(goal.x, goal.z)) return;
+      const dx = goal.x - u.x, dz = goal.z - u.z, distance = Math.hypot(dx, dz);
+      if (distance <= stopDistance) return;
+      const step = Math.min(distance - stopDistance, (UNITS[u.type].speed || 3) * dt);
+      const nx = u.x + dx / distance * step, nz = u.z + dz / distance * step;
+      if (this.terrain.isWater(nx, nz)) { u.x = nx; u.z = nz; u.mesh.position.set(nx, -1.0, nz); u.mesh.rotation.y = Math.atan2(dx, dz); }
+      return;
+    }
     const dx = tx - u.x, dz = tz - u.z, distance = Math.hypot(dx, dz);
     if (distance <= stopDistance) { u._navPath = null; return; }
     const staminaFactor = movementStaminaMultiplier(u.stamina ?? 100);
@@ -383,7 +433,7 @@ export class Game {
           u._lastPathQueryAt = realNow;
           const localGoal = this.terrain.nearestWalkable(tx, tz);
           const path = findPathAStar({x:u.x,z:u.z}, localGoal, (x,z) => {
-          if (!this.terrain.isWalkable(x,z)) return false;
+          if (!this.terrain.isWalkable(x,z) && !this.isBridgeAt(x,z)) return false;
           return !this.nearbyBuildings(x,z,48).some(building => {
             const min=(building.radius??2.2)*.9+(u.radius??.72)+.3;
             return (x-building.x)**2+(z-building.z)**2<min*min;
@@ -635,6 +685,8 @@ export class Game {
     if (target.hp <= 0) {
       const wasUnit = this.world.units.includes(target);
       if (wasUnit) {
+        if (attacker?.factionId && attacker.factionId !== target.factionId) this.recordScore(attacker.factionId, 'kill');
+        if (target.factionId) this.recordScore(target.factionId, 'loseUnit');
         if (attacker?.faction === 'player' && target.faction !== 'player' && Math.random() < captureChance(target, this.playerFaction)) {
           this.prisoners.push({ id: `prisoner-${target.id}`, name: target.name || UNITS[target.type]?.name || 'Пленный', type: target.type, factionId: target.factionId, hp: Math.max(1, target.hp + damage), morale: target.morale ?? 25, capturedAt: this.elapsed });
           this.hud?.toast(`${target.name || UNITS[target.type]?.name || 'Боец'} взят в плен.`);
@@ -651,6 +703,8 @@ export class Game {
         this.selection = this.selection.filter(e => e !== target);
       } else if (this.world.buildings.includes(target)) {
         const isTown = target.type === 'town', isPlayer = target.faction === 'player';
+        if (attacker?.factionId && attacker.factionId !== target.factionId) this.recordScore(attacker.factionId, isTown ? 'capture' : 'destroyBuilding');
+        if (target.factionId) this.recordScore(target.factionId, 'loseBuilding');
         if (!isPlayer && attacker?.faction === 'player') {
           this.achievements.record('enemyBuildingDestroyed', { type: target.type }, this.achievementContext());
           const loot = this.world.getAIStock(target.factionId);
@@ -779,15 +833,30 @@ export class Game {
             aiState.targetTownId = alternative.id;
           } else u.order = { type: 'idle' };
         }
-      } else if (u.order.type === 'move') {
-        const alternate = this.terrain.nearestWalkable(u.order.x, u.order.z);
-        u.order.x = alternate.x;
-        u.order.z = alternate.z;
+      } else if (u.order.type === 'move' || u.order.type === 'patrol' || u.order.type === 'attackMove') {
+        const prior = { ...u.order };
+        const dx = prior.x - u.x, dz = prior.z - u.z, baseAngle = Math.atan2(dz, dx);
+        const candidates = [Math.PI/2, -Math.PI/2, Math.PI/3, -Math.PI/3, Math.PI*.72, -Math.PI*.72, 0];
+        let detour = null, bestCost = Infinity;
+        for (const turn of candidates) {
+          const angle = baseAngle + turn;
+          const distance = 12 + ((u.id * 7) % 9);
+          const candidate = this.terrain.nearestWalkable(u.x + Math.cos(angle)*distance, u.z + Math.sin(angle)*distance);
+          if (!this.canOccupyUnitPosition(u,candidate.x,candidate.z)) continue;
+          const cost = Math.hypot(prior.x-candidate.x, prior.z-candidate.z) + Math.abs(this.terrain.getHeight(candidate.x,candidate.z)-this.terrain.getHeight(u.x,u.z))*2;
+          if (cost < bestCost) { bestCost=cost; detour=candidate; }
+        }
+        if (detour) u.order = { type:'move', x:detour.x, z:detour.z, aiRecovery:true, resumeOrder:prior };
+        else { const alternate=this.terrain.nearestWalkable(prior.x,prior.z); u.order={type:'move',x:alternate.x,z:alternate.z,aiRecovery:true,resumeOrder:prior}; }
+        u._navPath=null; u._navPathIndex=0; u._navBlocked=0; u._lastPathQueryAt=0;
       }
       u._aiStuckTime = 0;
     }
 
     const currentOrder = u.order || { type: 'idle' };
+    if (currentOrder.aiRecovery && Math.hypot(currentOrder.x-u.x,currentOrder.z-u.z)<2.5) {
+      u.order = currentOrder.resumeOrder || { type:'idle' }; u._navPath=null; return;
+    }
     if (currentOrder.type === 'attackMove') {
       if (this.entityAlive(currentOrder.target) && this.isHostile(u, currentOrder.target)) return;
       currentOrder.target = null;
@@ -872,7 +941,7 @@ export class Game {
       try {
         const factionId = ai.factionId;
         const profile = ai.profile || getAIDifficulty(ai.difficulty);
-        const personality = ai.personality || { id: 'balanced', aggression: 1, economy: 1, reserve: .24, attackTempo: 1, workerBias: 1 };
+        const basePersonality = ai.personality || { id: 'balanced', aggression: 1, economy: 1, reserve: .24, attackTempo: 1, workerBias: 1 };
         const ownUnits = unitsByFaction.get(factionId) || [];
         const ownBuildings = buildingsByFaction.get(factionId) || [];
         const ownWorkers = ownUnits.filter(unit => unit.type === 'worker');
@@ -880,7 +949,7 @@ export class Game {
         const town = ownBuildings.find(building => building.type === 'town' && building.hp > 0);
         if (!town) { ai.phase = 'eliminated'; continue; }
         if (!town.specialization || town.specialization === 'balanced') {
-          town.specialization = personality.id === 'economist' ? 'trade' : personality.id === 'defender' ? 'military' : personality.id === 'aggressor' ? 'military' : personality.id === 'opportunist' ? 'mining' : 'agriculture';
+          town.specialization = getAISpecialization(basePersonality.id);
         }
         const barracks = ownBuildings.filter(building => building.type === 'barracks' && building.complete);
         const archery = ownBuildings.find(building => building.type === 'archery' && building.complete);
@@ -895,6 +964,37 @@ export class Game {
         const stock = ai.stock;
         const combat = ownCombat.length;
         const queuedCount = queuedUnits.length;
+        const nearbyThreats = allUnits.filter(unit => unit.alive && unit.factionId !== factionId && unit.type !== 'worker'
+          && this.isHostile({ faction: 'enemy', factionId }, unit) && Math.hypot(unit.x-town.x, unit.z-town.z) < 115).length;
+        const scoreRow = this.scores.get(factionId);
+        const currentScore = scoreRow?.total || 0;
+        const rivalScores = [...this.scores.entries()].filter(([id])=>id!==factionId).map(([,row])=>row.total||0);
+        const scoreLead = currentScore - (rivalScores.length ? Math.max(...rivalScores) : 0);
+        const idleSeconds = Math.max(0,this.elapsed-(scoreRow?.lastActionAt||0));
+        ai.strategyTimer = (ai.strategyTimer ?? 0) - 1;
+        if (!ai.strategy || ai.strategyTimer <= 0) {
+          const chosen = chooseAdaptiveStrategy({ current: ai.strategy, history: ai.strategyHistory || [], stock, workers: ownWorkers.length, combat, threats: nearbyThreats,
+            waterAccess: this.hasWaterAccess(town.x, town.z, 100), navalFaction: ['venice','genoa','kamakura','norway','pirates'].includes(ai.factionKey), economyNeed: Math.max(0, 220-(stock.food||0))/220,
+            score:currentScore,scoreLead,idleSeconds });
+          ai.strategy = chosen; ai.strategyHistory = [...(ai.strategyHistory || []), chosen].slice(-5); ai.strategyTimer = 42 + (Math.abs(String(factionId).length * 11 + Math.floor(this.elapsed)) % 27);
+          ai.lastStrategyScore = currentScore;
+        }
+        const personality = getStrategyTraits(ai.strategy, basePersonality.id);
+        if (idleSeconds > 48 && this.elapsed - (ai.lastRecoveryAt || -Infinity) > 32) {
+          for (const worker of ownWorkers) {
+            const order=worker.order||{};
+            const staleTarget=(order.type==='gather'&&(!order.target||order.target.amount<=0))
+              || (['build','upgrade','repair','farm'].includes(order.type)&&(!order.target||order.target.hp<=0||order.target.complete&&order.type==='build'));
+            const stuck=(worker._aiStuckTime||0)>2.2;
+            if(staleTarget||stuck){worker.order={type:'idle'};worker._navPath=null;worker._navPathIndex=0;worker._aiStuckTime=0;}
+          }
+          ai.buildTimer=0;ai.recruitTimer=0;ai.workerTimer=0;ai.strategyTimer=0;
+          ai.lastRecoveryAt=this.elapsed;ai.recoveryCount=(ai.recoveryCount||0)+1;
+          if(ai.phase==='attack'&&!ownCombat.some(unit=>unit.aiRole==='raider'&&unit.order?.type==='attackMove'))ai.phase='muster';
+        }
+        if (idleSeconds > 65 && this.elapsed - (ai.lastScorePenaltyAt || -Infinity) >= 55) {
+          this.recordScore(factionId, 'idle'); ai.lastScorePenaltyAt = this.elapsed;
+        }
 
         // Independent resource ledgers; passive trickle is intentionally small so workers matter.
         stock.food += .18 * profile.income * personality.economy;
@@ -906,7 +1006,7 @@ export class Game {
         const instituteCount = ownBuildings.filter(building => building.type === 'institute' && building.complete).length;
         const researchState = this.researchStates.get(factionId);
         if (researchState && researchState.active.length < instituteCount) {
-          const techId = chooseAIResearch(researchState, stock, instituteCount, personality.id === 'economist' ? ['improvedPlough','forestry','quarrying','logistics'] : personality.id === 'tactician' || personality.id === 'aggressor' ? ['tactics','metallurgy','siegeCraft','logistics'] : ['forestry','improvedPlough','logistics','tactics']);
+          const techId = chooseAIResearch(researchState, stock, instituteCount, personality.id === 'economist' ? ['improvedPlough','forestry','quarrying','logistics'] : personality.id === 'opportunist' || personality.id === 'aggressor' ? ['tactics','metallurgy','siegeCraft','logistics'] : ['forestry','improvedPlough','logistics','tactics']);
           if (techId) { const started = startTechnologyResearch(researchState, techId, stock, instituteCount); if (started.ok) { const task = researchState.active.at(-1); task.duration *= 1 - getFactionMechanic(ai.factionKey, 'researchSpeed'); } }
         }
 
@@ -920,7 +1020,7 @@ export class Game {
             enemyUnits: hostileUnits,
             queuedTypes: queuedUnits,
             stock,
-            available: { archery: !!archery, stable: !!stable, smithy: !!smithy, workshop: !!workshop, temple: !!temple, infirmary: !!infirmary },
+            available: { archery: !!archery, stable: !!stable, smithy: !!smithy, workshop: !!workshop, temple: !!temple, infirmary: !!infirmary, port: ownBuildings.some(b=>b.type==='port'&&b.complete), shipyard: ownBuildings.some(b=>b.type==='shipyard'&&b.complete), waterAccess: this.hasWaterAccess(town.x,town.z,100) },
             factionKey: ai.factionKey
           });
           if (type && spendStock(stock, getFactionAdjustedCost(ai.factionKey, UNITS[type].cost, 'unit', type))) {
@@ -929,9 +1029,11 @@ export class Game {
               : type === 'catapult' && workshop ? workshop
               : type === 'musician' && temple ? temple
               : type === 'medic' && infirmary ? infirmary
+              : ['tradeShip','transportShip'].includes(type) ? ownBuildings.find(b=>b.type==='port'&&b.complete)
+              : type === 'warGalley' ? ownBuildings.find(b=>b.type==='shipyard'&&b.complete)
               : barracks[(ai.waveNumber || 0) % barracks.length];
             const trainTime = Math.max(5, (UNITS[type].trainTime || 10) * profile.recruitFactor);
-            if (producer.queue.length < 4) {
+            if (producer && producer.queue.length < 4) {
               producer.queue.push({ type, left: trainTime, total: trainTime });
               ai.waveNumber = (ai.waveNumber || 0) + 1;
             }
@@ -966,7 +1068,7 @@ export class Game {
             stock,
             queued: queuedBuildings,
             inProgressTypes: pendingTypes,
-            personality,
+            personality, strategy: ai.strategy,
             waterAccess: this.hasWaterAccess(town.x, town.z, 100),
             medicineNeed: ownUnits.some(unit => unit.sick),
             factionKey: ai.factionKey
@@ -1166,6 +1268,11 @@ export class Game {
       if(p>=1){
         b.complete=true;b.condition='normal';b.mesh.scale.copy(b.targetScale || new THREE.Vector3(1,1,1));const masonry=this.getResearchBonuses(b.factionId).buildingHp||0;if(masonry&&!b._masonryApplied){b.maxHp=Math.round(b.maxHp*(1+masonry));b.hp=b.maxHp;b._masonryApplied=true;}if(b.scaffold){this.scene.remove(b.scaffold);b.scaffold=null;}
         if(b.type==='livestock')this.world.createAnimalsForBuilding(b);
+        if (!['road','bridge','town'].includes(b.type)) {
+          const town=this.world.buildings.find(entry=>entry.type==='town'&&entry.hp>0&&entry.factionId===b.factionId);
+          if (town) this.world.createRoadLink(town,b);
+          this.recordScore(b.factionId,'build',{note:BUILDINGS[b.type]?.name||b.type});
+        }
         for(const u of builders)if(u.order.target===b)u.order={type:'idle'};
         if (b.faction === 'player') this.achievements.record('buildingCompleted', { type: b.type }, this.achievementContext());
         this.hud.toast(`${BUILDINGS[b.type].name}: строительство завершено.`);
@@ -1176,7 +1283,7 @@ export class Game {
   }
 
   updateTraining(dt){
-    const producers=['town','barracks','archery','stable','cavalry','recruitment','temple','infirmary','workshop'];
+    const producers=['town','barracks','archery','stable','cavalry','recruitment','temple','infirmary','workshop','port','shipyard'];
     for(const b of this.world.buildings){
       if(!b.complete||!producers.includes(b.type)||!b.queue.length)continue;
       const q=b.queue[0];const town=this.world.buildings.find(t=>t.type==='town'&&t.factionId===b.factionId&&t.complete);const trainingBonus=getTownSpecializationBonus(town?.specialization,'training');q.left-=dt*(1+trainingBonus);
@@ -1184,6 +1291,7 @@ export class Game {
         const angle=Math.random()*Math.PI*2,dist=(b.radius||4)+3.5;
         const u=this.world.createUnit(q.type,b.x+Math.cos(angle)*dist,b.z+Math.sin(angle)*dist,b.faction,b.factionId);
         if(b.faction==='enemy')u.aiRole='guard';
+        this.recordScore(b.factionId, UNITS[q.type]?.role === 'naval' ? 'naval' : 'recruit');
         b.queue.shift();
         if(b.faction==='player')this.achievements.record('unitTrained', { type: q.type }, this.achievementContext());
         if(b.faction==='player')this.hud.toast(`${UNITS[q.type].name} готов к службе.`);
@@ -1255,7 +1363,7 @@ export class Game {
       if (rate > 0) building.upgrade.left = Math.max(0, building.upgrade.left - dt * rate / 2.2);
       building.upgrade.progress = 1 - building.upgrade.left / building.upgrade.total;
       if (building.upgrade.left > 0) continue;
-      building.upgraded = true; building.upgrade = null; workers.forEach(worker=>{worker.order={type:'idle'};}); building.maxHp = Math.round(building.maxHp * 1.45); building.hp = Math.min(building.maxHp, building.hp + building.maxHp * .28);
+      building.upgraded = true; building.upgrade = null; this.recordScore(building.factionId, 'upgrade'); workers.forEach(worker=>{worker.order={type:'idle'};}); building.maxHp = Math.round(building.maxHp * 1.45); building.hp = Math.min(building.maxHp, building.hp + building.maxHp * .28);
       building.materialTier = 'stone';
       building.mesh.traverse(object => {
         if (!object.isMesh || !object.material) return;
@@ -1288,6 +1396,8 @@ export class Game {
         const baseAmount = n.kind === 'stone' ? 3 : 4;
         const amount = Math.min(Math.ceil(baseAmount * (1 + (n.kind === 'wood' ? bonuses.woodGather || 0 : n.kind === 'stone' ? bonuses.stoneGather || 0 : 0))), n.amount); n.amount -= amount;
         const stock = this.getFactionStock(u.factionId);
+        u._scoreGatherProgress = (u._scoreGatherProgress || 0) + amount;
+        if (u._scoreGatherProgress >= 30) { const points = Math.floor(u._scoreGatherProgress / 30); u._scoreGatherProgress %= 30; this.recordScore(u.factionId, 'gather', { amount: points, note: 'Собранные ресурсы' }); }
         if (n.kind === 'food') { addFoodProduct(stock, 'vegetables', amount); }
         else stock[n.kind] = (stock[n.kind] || 0) + amount;
         if (u.faction === 'player') gatheredByPlayer += amount;
@@ -1360,6 +1470,7 @@ export class Game {
     for (const [factionId, state] of this.researchStates) {
       const completed = advanceResearch(state, dt);
       for (const tech of completed) {
+        this.recordScore(factionId, 'research', { note: tech.name });
         if (tech.id === 'masonry') {
           for (const building of this.world.buildings.filter(item => item.factionId === factionId)) {
             const bonus = tech.effects.buildingHp || 0; building.maxHp *= 1 + bonus; building.hp = Math.min(building.maxHp, building.hp * (1 + bonus));
@@ -1396,7 +1507,7 @@ export class Game {
     if (!hasEnvoy) { this.hud.toast('Постройте Дом международных отношений или Голубиную почту.'); return { ok:false, reason:'Нет дипломатического здания.' }; }
     const result = proposeDiplomaticAction(this.diplomacy, this.playerFaction, factionId, action, this.resources, this.elapsed);
     if (!result.ok) this.hud.toast(result.reason);
-    else { this.hud.toast(`Дипломатия: ${getDiplomacyStatusLabel(action)} с ${FACTIONS[factionId]?.name || factionId}.`); this.hud.renderDiplomacy(); }
+    else { this.recordScore(this.playerFaction, action === 'trade' ? 'trade' : 'alliance'); this.hud.toast(`Дипломатия: ${getDiplomacyStatusLabel(action)} с ${FACTIONS[factionId]?.name || factionId}.`); this.hud.renderDiplomacy(); }
     this.hud.updateResources();
     return result;
   }
@@ -1597,11 +1708,12 @@ export class Game {
   validBuildPosition(type, x, z) {
     const size = BUILDINGS[type].size;
     this.buildInvalidReason = '';
-    if (Math.abs(x) > this.mapSize / 2 - 12 || Math.abs(z) > this.mapSize / 2 - 12 || this.terrain.isWater(x, z)) {
+    const isBridge = type === 'bridge';
+    if (Math.abs(x) > this.mapSize / 2 - 12 || Math.abs(z) > this.mapSize / 2 - 12 || (!isBridge && this.terrain.isWater(x, z))) {
       this.buildInvalidReason = 'Здесь нельзя строить: вода или край карты.';
       return false;
     }
-    const linear = ['road','wall','gate'].includes(type);
+    const linear = ['road','wall','gate','bridge'].includes(type);
     const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     const inTownRadius = town && Math.hypot(town.x - x, town.z - z) < Math.min(78, this.mapSize * .29);
     const nearBuilding = this.world.buildings.some(b => b.faction === 'player' && Math.hypot(b.x - x, b.z - z) < 43);
@@ -1616,11 +1728,16 @@ export class Game {
       this.buildInvalidReason = 'Место занято: освободите площадку.';
       return false;
     }
-    const footprint = this.terrain.getFootprintStats(x, z, size * (linear ? .35 : .52), this.ghostRotation, 4);
-    const maxSlope = linear ? 1.8 : .85;
-    if (footprint.blocked || footprint.heightRange > maxSlope) {
-      this.buildInvalidReason = 'Нельзя строить: нужна проходимая и ровная площадка.';
-      return false;
+    if (isBridge) {
+      const dx = Math.sin(this.ghostRotation) * 7.5, dz = Math.cos(this.ghostRotation) * 7.5;
+      const banks = [[x-dx,z-dz],[x+dx,z+dz]];
+      if (!this.terrain.isWater(x,z) || !banks.every(([bx,bz])=>this.terrain.isWalkable(bx,bz)) || Math.abs(this.terrain.getHeight(...banks[0])-this.terrain.getHeight(...banks[1]))>2.2) {
+        this.buildInvalidReason = 'Мост должен пересекать воду и опираться на сушу с двух сторон.'; return false;
+      }
+    } else {
+      const footprint = this.terrain.getFootprintStats(x, z, size * (linear ? .35 : .52), this.ghostRotation, 4);
+      const maxSlope = linear ? 1.8 : .85;
+      if (footprint.blocked || footprint.heightRange > maxSlope) { this.buildInvalidReason = 'Нельзя строить: нужна проходимая и ровная площадка.'; return false; }
     }
     return true;
   }
@@ -1631,7 +1748,7 @@ export class Game {
     const type = this.ghostType, p = this.ghost.position.clone(), x = p.x, z = p.z;
     if (!this.spend(this.getBuildingCost(type))) { this.hud.setStatus('Недостаточно ресурсов.'); return; }
     const b = this.world.placeBuilding(type, x, z, 'player'); b.mesh.rotation.y = this.ghostRotation;
-    const linear=['road','wall','gate'].includes(type);
+    const linear=['road','wall','gate','bridge'].includes(type);
     if(linear){
       this.lastLinePlacement={x,z};
       const builder=this.world.units.filter(u=>u.faction==='player'&&u.type==='worker').sort((a,c)=>Math.hypot(a.x-b.x,a.z-b.z)-Math.hypot(c.x-b.x,c.z-b.z))[0];
@@ -1698,9 +1815,50 @@ export class Game {
     this.landscapingTasks=this.landscapingTasks.filter(task=>!task.done);
   }
 
+  commandLoadTransport() {
+    const ships=this.selection.filter(unit=>this.world.units.includes(unit)&&unit.factionId===this.playerFaction&&unit.type==='transportShip'&&unit.alive);
+    if(!ships.length){this.hud.toast('Выберите транспортный корабль.');return 0;}
+    let loaded=0;
+    for(const ship of ships){
+      ship.passengers ||= [];
+      const capacity=UNITS.transportShip.capacity||6;
+      for(const unit of this.world.units.filter(unit=>unit!==ship&&unit.alive&&unit.factionId===ship.factionId&&!unit.transportedBy&&UNITS[unit.type]?.role!=='naval').sort((a,b)=>Math.hypot(a.x-ship.x,a.z-ship.z)-Math.hypot(b.x-ship.x,b.z-ship.z))){
+        if(ship.passengers.length>=capacity)break;
+        if(Math.hypot(unit.x-ship.x,unit.z-ship.z)>26)break;
+        ship.passengers.push(unit.id);unit.transportedBy=ship.id;unit.order={type:'idle'};unit.mesh.visible=false;loaded++;
+      }
+    }
+    this.hud.toast(loaded?`На корабли погружено юнитов: ${loaded}.`:'Рядом нет союзных юнитов или трюм заполнен.');
+    if(loaded)this.recordScore(this.playerFaction,'naval',{amount:8,note:'Погрузка войск'});
+    this.hud.renderSelection();this.hud.renderCommands();return loaded;
+  }
+
+  commandUnloadTransport() {
+    const ships=this.selection.filter(unit=>this.world.units.includes(unit)&&unit.factionId===this.playerFaction&&unit.type==='transportShip'&&unit.alive);
+    let unloaded=0;
+    for(const ship of ships){
+      for(const id of [...(ship.passengers||[])]){
+        const unit=this.world.units.find(item=>item.id===id&&item.alive&&item.transportedBy===ship.id);if(!unit)continue;
+        let point=null;
+        for(let radius=9;radius<=42&&!point;radius+=3)for(let sample=0;sample<24;sample++){
+          const angle=sample/24*Math.PI*2,x=ship.x+Math.cos(angle)*radius,z=ship.z+Math.sin(angle)*radius;
+          if(this.terrain.isWater(x,z))continue;
+          const candidate=this.terrain.nearestWalkable(x,z);
+          if(this.canOccupyUnitPosition(unit,candidate.x,candidate.z)){point=candidate;break;}
+        }
+        if(!point)continue;
+        unit.x=point.x;unit.z=point.z;unit.mesh.position.set(point.x,this.terrain.getHeight(point.x,point.z),point.z);unit.mesh.visible=true;unit.transportedBy=null;unit.order={type:'idle'};unloaded++;
+      }
+      ship.passengers=(ship.passengers||[]).filter(id=>this.world.units.some(unit=>unit.id===id&&unit.transportedBy===ship.id));
+    }
+    this.hud.toast(unloaded?`Высажено на берег: ${unloaded}.`:'Поблизости нет безопасного берега.');
+    if(unloaded)this.recordScore(this.playerFaction,'naval',{amount:8,note:'Высадка войск'});
+    this.hud.renderSelection();this.hud.renderCommands();return unloaded;
+  }
+
   trainUnit(type){
     const def=UNITS[type];if(!def){this.hud.toast('Этот тип подразделения ещё не доступен.');return;}
-    const producerMap={worker:['town'],militia:['recruitment','barracks'],swordsman:['barracks'],spearman:['barracks'],heavyInfantry:['barracks'],shieldbearer:['barracks'],archer:['archery','barracks'],crossbowman:['archery'],lightCavalry:['stable','cavalry'],heavyCavalry:['stable','cavalry'],horseArcher:['stable','cavalry'],musician:['temple'],monk:['temple'],medic:['infirmary'],catapult:['workshop'],ballista:['workshop'],trebuchet:['workshop'],batteringRam:['workshop']};
+    const producerMap={worker:['town'],militia:['recruitment','barracks'],swordsman:['barracks'],spearman:['barracks'],heavyInfantry:['barracks'],shieldbearer:['barracks'],archer:['archery','barracks'],crossbowman:['archery'],lightCavalry:['stable','cavalry'],heavyCavalry:['stable','cavalry'],horseArcher:['stable','cavalry'],musician:['temple'],monk:['temple'],medic:['infirmary'],catapult:['workshop'],ballista:['workshop'],trebuchet:['workshop'],batteringRam:['workshop'],tradeShip:['port'],transportShip:['port','shipyard'],warGalley:['shipyard']};
     const producerTypes=producerMap[type]||[];
     const building=this.selection.find(e=>this.world.buildings.includes(e)&&e.faction==='player'&&e.complete&&producerTypes.includes(e.type));
     if(!building){this.hud.toast(`Выберите: ${producerTypes.map(t=>BUILDINGS[t].name).join(' / ')}.`);return;}
@@ -1786,6 +1944,35 @@ export class Game {
     const b = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     if (b) { this.select([b]); this.cameraTarget.set(b.x, this.terrain.getHeight(b.x, b.z), b.z); this.applyCamera(); }
   }
+  dispose() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.eventController?.abort();
+    this.input?.dispose?.();
+    this.hud?.dispose?.();
+    this.fog?.dispose?.();
+    this.environment?.dispose?.();
+    this.terrain?.dispose?.();
+    const disposeMaterial = material => {
+      if (!material) return;
+      const list = Array.isArray(material) ? material : [material];
+      for (const item of list) {
+        for (const value of Object.values(item)) if (value?.isTexture) value.dispose?.();
+        item.dispose?.();
+      }
+    };
+    this.scene?.traverse?.(object => {
+      object.geometry?.dispose?.();
+      disposeMaterial(object.material);
+    });
+    this.renderer?.renderLists?.dispose?.();
+    this.renderer?.dispose?.();
+    this.renderer?.forceContextLoss?.();
+    this.renderer?.domElement?.remove?.();
+    this.viewport?.replaceChildren?.();
+  }
+
   togglePause() {
     this.paused=!this.paused;
     const overlay=document.getElementById('pause-overlay');overlay?.classList.toggle('hidden',!this.paused);overlay?.setAttribute('aria-hidden',String(!this.paused));
@@ -1800,8 +1987,8 @@ export class Game {
     fitRenderer(this.camera,this.renderer,this.viewport);
     this.setFrameLimit(settings.fpsLimit);document.documentElement.style.setProperty('--ui-scale',String((Number(settings.uiScale)||100)/100));
   }
-  setSpeed(value) { const max = this.config.observerMode ? 128 : 8; this.speed = Math.min(max, normalizeTimeSpeed(value)); this.hud.updateResources(); }
-  cycleSpeed(direction = 1) { this.speed = nextTimeSpeed(this.speed, direction, this.config.observerMode ? 128 : 8); this.hud.updateResources(); }
+  setSpeed(value) { const max = 128; this.speed = Math.min(max, normalizeTimeSpeed(value)); this.hud.updateResources(); }
+  cycleSpeed(direction = 1) { this.speed = nextTimeSpeed(this.speed, direction, 128); this.hud.updateResources(); }
   zoomCamera(delta) { const maxDistance = this.config.observerMode ? this.mapSize * 1.72 : Math.max(170, this.mapSize * .65); this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + delta * .05, 28, maxDistance); this.applyCamera(); }
   rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .30, 1.568); this.applyCamera(); }
 

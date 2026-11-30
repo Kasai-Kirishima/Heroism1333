@@ -103,5 +103,35 @@
     "parchment",
     "dark-stone",
     "water-normal"
+  ],
+  "spriteCutouts": {
+    "count": 115,
+    "format": "PNG RGBA with real alpha",
+    "categories": {
+      "buildings": "31",
+      "units": "10",
+      "naval": "8",
+      "bridges": "4",
+      "nature": "26",
+      "ui": "36"
+    },
+    "sourceManifest": "assets/sprites/SPRITES_MANIFEST.json"
+  },
+  "sourceAtlases": [
+    "assets/generated/bridges-roads-horse-icons.png",
+    "assets/generated/town-buildings-atlas.png",
+    "assets/generated/strategy-interface-concept.png",
+    "assets/generated/ai-panels-atlas.png",
+    "assets/generated/medieval-rts-icons.png",
+    "assets/generated/western-building-variants.png",
+    "assets/generated/medieval-units-assets.png",
+    "assets/generated/bridge-nature-ship-atlas.png",
+    "assets/generated/score-strategy-panels.png",
+    "assets/generated/units-resources-terrain.png",
+    "chat-generated true-alpha bridge, nature and medieval architecture cutout sheets",
+    "chat-generated transparent reward and strategy icon sheets",
+    "assets/generated/chat/bridges-ships-horses-nature-atlas.png",
+    "assets/generated/chat/civilizations-resources-ui-atlas.png",
+    "assets/generated/chat/strategy-rewards-icons-atlas.png"
   ]
 }

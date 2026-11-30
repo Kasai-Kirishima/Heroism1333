@@ -1,0 +1,935 @@
+{
+  "sourceAtlases": [
+    "assets/generated/western-building-variants.png",
+    "assets/generated/units-resources-terrain.png",
+    "assets/generated/score-strategy-panels.png",
+    "assets/generated/medieval-units-assets.png",
+    "chat-generated transparent bridge/nature asset sheet",
+    "chat-generated transparent reward/icon atlas",
+    "assets/generated/chat/bridges-ships-horses-nature-atlas.png",
+    "assets/generated/chat/civilizations-resources-ui-atlas.png",
+    "assets/generated/chat/strategy-rewards-icons-atlas.png"
+  ],
+  "sprites": [
+    {
+      "path": "assets/sprites/buildings/england-manor.png",
+      "source": "western-building-variants.png",
+      "size": [
+        362,
+        309
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/england-keep.png",
+      "source": "western-building-variants.png",
+      "size": [
+        287,
+        326
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/farm-cottage.png",
+      "source": "western-building-variants.png",
+      "size": [
+        251,
+        199
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/timber-manor.png",
+      "source": "western-building-variants.png",
+      "size": [
+        412,
+        270
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/watchtower.png",
+      "source": "western-building-variants.png",
+      "size": [
+        159,
+        329
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/gothic-fortress.png",
+      "source": "western-building-variants.png",
+      "size": [
+        349,
+        335
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/round-tower-castle.png",
+      "source": "western-building-variants.png",
+      "size": [
+        331,
+        352
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/market-house.png",
+      "source": "western-building-variants.png",
+      "size": [
+        295,
+        321
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/cathedral.png",
+      "source": "western-building-variants.png",
+      "size": [
+        305,
+        388
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/gatehouse.png",
+      "source": "western-building-variants.png",
+      "size": [
+        231,
+        282
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/timber-house.png",
+      "source": "western-building-variants.png",
+      "size": [
+        341,
+        325
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/farmstead.png",
+      "source": "western-building-variants.png",
+      "size": [
+        399,
+        297
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/stone-cottage.png",
+      "source": "western-building-variants.png",
+      "size": [
+        301,
+        305
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/banner-tower.png",
+      "source": "western-building-variants.png",
+      "size": [
+        147,
+        326
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/guild-house.png",
+      "source": "western-building-variants.png",
+      "size": [
+        277,
+        280
+      ]
+    },
+    {
+      "path": "assets/sprites/units/swordsman.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        66,
+        150
+      ]
+    },
+    {
+      "path": "assets/sprites/units/spearman.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        67,
+        129
+      ]
+    },
+    {
+      "path": "assets/sprites/units/shieldbearer.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        75,
+        126
+      ]
+    },
+    {
+      "path": "assets/sprites/units/archer.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        63,
+        122
+      ]
+    },
+    {
+      "path": "assets/sprites/units/crossbowman.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        76,
+        125
+      ]
+    },
+    {
+      "path": "assets/sprites/units/cavalry-scout.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        110,
+        155
+      ]
+    },
+    {
+      "path": "assets/sprites/units/cavalry-knight.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        141,
+        169
+      ]
+    },
+    {
+      "path": "assets/sprites/units/mounted-archer.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        126,
+        153
+      ]
+    },
+    {
+      "path": "assets/sprites/units/heavy-cavalry.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        123,
+        147
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/large-sailing-ship.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        215,
+        212
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/trading-ship.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        162,
+        173
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/raider-ship.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        184,
+        201
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/coastal-bridge.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        393,
+        110
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/horse.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        139,
+        141
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/cow.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        139,
+        109
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/sheep.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        106,
+        104
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/deer.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        88,
+        129
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/boar.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        123,
+        106
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/wolf.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        108,
+        106
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/bear.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        152,
+        111
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/hare.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        127,
+        170
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/tree-broadleaf.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        166,
+        241
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/tree-pine.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        136,
+        227
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/tree-cherry.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        152,
+        254
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/tree-autumn.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        159,
+        190
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/tree-shrub.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        151,
+        177
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/flower-patch.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        92,
+        90
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/road-dirt.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        255,
+        101
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/meadow-patch.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        115,
+        137
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/lantern-post.png",
+      "source": "units-resources-terrain.png",
+      "size": [
+        89,
+        202
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/score-trophy.png",
+      "source": "score-strategy-panels.png",
+      "size": [
+        115,
+        120
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/blacksmith-workshop.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        182,
+        179
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/fortified-tower.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        124,
+        197
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/japanese-pagoda.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        227,
+        202
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/lighthouse.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        162,
+        208
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/stone-watchtower.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        169,
+        239
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/castle-gatehouse.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        241,
+        235
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/gothic-chapel.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        207,
+        235
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/blue-banner-keep.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        157,
+        180
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/merchant-tent.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        215,
+        200
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/harbour-dock.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        306,
+        172
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/byzantine-hall.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        179,
+        209
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/windmill.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        160,
+        226
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/english-timber-house.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        205,
+        228
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/european-thatched-cottage.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        195,
+        176
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/stable-building.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        194,
+        166
+      ]
+    },
+    {
+      "path": "assets/sprites/buildings/red-banner-guildhall.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        223,
+        180
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-ai-score-trend.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        587,
+        197
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-expansion.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        196,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-filter-panel.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        191,
+        209
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-bronze.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        221,
+        195
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-defense.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        179,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-aggressive.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        172,
+        169
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-ai-leader.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        256,
+        206
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-siege.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        191,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-silver.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        231,
+        202
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-ai-status.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        281,
+        206
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-bronze-negative.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        220,
+        196
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-speed-panel.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        196,
+        214
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-red.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        223,
+        196
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-diplomacy.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        191,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-spy.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        175,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-grey-negative.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        231,
+        196
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-economy.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        181,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-naval.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        186,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/medal-gold.png",
+      "source": "multiple alpha PNG atlases",
+      "size": [
+        221,
+        204
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/dirt-path.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        326,
+        238
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/horse-grazing.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        270,
+        271
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/pine-tree.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        306,
+        232
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/broadleaf-tree.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        361,
+        232
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/horse-saddled.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        237,
+        247
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/flower-meadow.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        230,
+        233
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/shrub-patch.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        149,
+        211
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/street-lantern.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        176,
+        286
+      ]
+    },
+    {
+      "path": "assets/sprites/nature/cobblestone-path.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        326,
+        251
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/harbor-dock-crane.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        369,
+        306
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/merchant-carrack.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        441,
+        326
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/light-trading-ship.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        319,
+        316
+      ]
+    },
+    {
+      "path": "assets/sprites/naval/coastal-sailing-ship.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        344,
+        326
+      ]
+    },
+    {
+      "path": "assets/sprites/bridges/stone-arched-bridge.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        443,
+        278
+      ]
+    },
+    {
+      "path": "assets/sprites/bridges/small-wooden-bridge.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        243,
+        230
+      ]
+    },
+    {
+      "path": "assets/sprites/bridges/wooden-rope-bridge.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        451,
+        277
+      ]
+    },
+    {
+      "path": "assets/sprites/bridges/fortified-stone-bridge.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        371,
+        293
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-thought.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        176,
+        192
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-alert.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        146,
+        186
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-shield.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        196,
+        216
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-speed-amber.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        358,
+        47
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/reward-star-100.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        228,
+        193
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-compass.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        196,
+        199
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-scroll.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        149,
+        228
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/reward-trophy-50.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        131,
+        171
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/penalty-swords-50.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        135,
+        156
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/reward-coins-25.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        133,
+        146
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-bow.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        144,
+        188
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/penalty-skull-100.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        138,
+        146
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-horse.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        186,
+        211
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/strategy-swords.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        198,
+        221
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-question.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        146,
+        186
+      ]
+    },
+    {
+      "path": "assets/sprites/ui/ui-speed-green.png",
+      "source": "transparent PNG sprite crop",
+      "size": [
+        358,
+        85
+      ]
+    },
+    {
+      "path": "assets/sprites/units/worker.png",
+      "source": "custom isolated worker icon",
+      "size": [
+        128,
+        128
+      ]
+    }
+  ]
+}

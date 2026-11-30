@@ -13,13 +13,15 @@ export class InputController {
 
   bind() {
     const el = this.renderer.domElement;
+    this.abortController = new AbortController();
+    const signal = this.abortController.signal;
     el.style.touchAction = 'none';
-    el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('pointerdown', e => e.pointerType === 'touch' ? this.onTouchDown(e) : this.onDown(e));
-    window.addEventListener('pointerup', e => e.pointerType === 'touch' ? this.onTouchUp(e) : this.onUp(e));
-    window.addEventListener('pointercancel', e => e.pointerType === 'touch' ? this.onTouchCancel(e) : this.onUp(e));
-    window.addEventListener('pointermove', e => e.pointerType === 'touch' ? this.onTouchMove(e) : this.onMove(e));
-    el.addEventListener('wheel', e => { e.preventDefault(); this.game.zoomCamera(e.deltaY); }, { passive: false });
+    el.addEventListener('contextmenu', e => e.preventDefault(), { signal });
+    el.addEventListener('pointerdown', e => e.pointerType === 'touch' ? this.onTouchDown(e) : this.onDown(e), { signal });
+    window.addEventListener('pointerup', e => e.pointerType === 'touch' ? this.onTouchUp(e) : this.onUp(e), { signal });
+    window.addEventListener('pointercancel', e => e.pointerType === 'touch' ? this.onTouchCancel(e) : this.onUp(e), { signal });
+    window.addEventListener('pointermove', e => e.pointerType === 'touch' ? this.onTouchMove(e) : this.onMove(e), { signal });
+    el.addEventListener('wheel', e => { e.preventDefault(); this.game.zoomCamera(e.deltaY); }, { passive: false, signal });
     window.addEventListener('keydown', e => {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       const achievementsOpen = !document.getElementById('achievement-overlay')?.classList.contains('hidden');
@@ -67,9 +69,11 @@ export class InputController {
         else this.game.openPauseMenu();
         e.preventDefault();
       }
-    });
-    window.addEventListener('keyup', e => this.keys.delete(e.code));
+    }, { signal });
+    window.addEventListener('keyup', e => this.keys.delete(e.code), { signal });
   }
+
+  dispose() { this.abortController?.abort(); this.keys.clear(); this.activeTouches.clear(); }
 
   updatePointer(e) {
     const rect = this.renderer.domElement.getBoundingClientRect();

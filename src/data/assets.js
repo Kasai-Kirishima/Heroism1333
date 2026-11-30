@@ -20,37 +20,41 @@ export const RESOURCE_ICON_ASSETS = Object.freeze({
 });
 
 export const BUILDING_ICON_ASSETS = Object.freeze({
-  town: './assets/icons/buildings/castle.png', house: './assets/icons/buildings/house.png',
-  storehouse: './assets/icons/resources/barrel.png', market: './assets/icons/military/scales.png',
-  diplomacy: './assets/icons/military/scroll.png', pigeonPost: './assets/icons/military/laurel.png',
-  farm: './assets/icons/buildings/field.png', livestock: './assets/icons/resources/meat.png',
-  mill: './assets/icons/buildings/mill.png', slaughterhouse: './assets/icons/resources/meat.png',
-  smithy: './assets/icons/buildings/smithy.png', mine: './assets/icons/resources/iron.png',
+  town: './assets/sprites/buildings/castle-gatehouse.png', house: './assets/sprites/buildings/english-timber-house.png',
+  storehouse: './assets/icons/resources/barrel.png', market: './assets/sprites/buildings/merchant-tent.png',
+  diplomacy: './assets/sprites/ui/strategy-diplomacy.png', pigeonPost: './assets/icons/military/laurel.png',
+  farm: './assets/sprites/buildings/farmstead.png', livestock: './assets/sprites/buildings/stable-building.png',
+  mill: './assets/sprites/buildings/windmill.png', slaughterhouse: './assets/icons/resources/meat.png',
+  smithy: './assets/sprites/buildings/blacksmith-workshop.png', mine: './assets/icons/resources/iron.png',
   quarry: './assets/icons/resources/stone.png', sawmill: './assets/icons/resources/wood.png',
   workshop: './assets/icons/military/gear.png', barracks: './assets/icons/military/sword.png',
-  archery: './assets/icons/military/sword.png', stable: './assets/icons/military/shield.png',
-  cavalry: './assets/icons/military/crown.png', recruitment: './assets/icons/military/helmet.png',
-  officerAcademy: './assets/icons/military/laurel.png', factionHall: './assets/icons/military/shield.png',
-  castle: './assets/icons/buildings/castle.png', wall: './assets/icons/buildings/wall.png',
-  gate: './assets/icons/buildings/wall.png', tower: './assets/icons/buildings/cathedral.png',
-  camp: './assets/icons/military/shield.png', institute: './assets/icons/military/scroll.png',
-  temple: './assets/icons/buildings/temple.png', infirmary: './assets/icons/military/confirm.png',
-  laboratory: './assets/icons/military/gear.png', port: './assets/icons/buildings/port.png',
-  shipyard: './assets/icons/buildings/port.png', road: './assets/icons/buildings/field.png'
+  archery: './assets/icons/military/sword.png', stable: './assets/sprites/buildings/stable-building.png',
+  cavalry: './assets/sprites/buildings/stable-building.png', recruitment: './assets/icons/military/helmet.png',
+  officerAcademy: './assets/icons/military/laurel.png', factionHall: './assets/sprites/buildings/stone-watchtower.png',
+  castle: './assets/sprites/buildings/blue-banner-keep.png', wall: './assets/icons/buildings/wall.png',
+  gate: './assets/icons/buildings/wall.png', tower: './assets/sprites/buildings/stone-watchtower.png',
+  camp: './assets/sprites/buildings/merchant-tent.png', institute: './assets/icons/military/scroll.png',
+  temple: './assets/sprites/buildings/gothic-chapel.png', infirmary: './assets/icons/military/confirm.png',
+  laboratory: './assets/icons/military/gear.png', port: './assets/sprites/buildings/harbour-dock.png',
+  shipyard: './assets/sprites/buildings/harbour-dock.png', road: './assets/sprites/nature/dirt-path.png',
+  bridge: './assets/sprites/bridges/stone-arched-bridge.png'
 });
 
 export const UNIT_ICON_ASSETS = Object.freeze({
-  worker: './assets/icons/buildings/field.png', swordsman: './assets/icons/military/sword.png',
-  spearman: './assets/icons/military/shield.png', archer: './assets/icons/military/sword.png',
-  crossbowman: './assets/icons/military/sword.png', heavyInfantry: './assets/icons/military/helmet.png',
-  shieldbearer: './assets/icons/military/shield.png'
+  worker: './assets/sprites/units/worker.png', swordsman: './assets/sprites/units/swordsman.png',
+  spearman: './assets/sprites/units/spearman.png', archer: './assets/sprites/units/archer.png',
+  crossbowman: './assets/sprites/units/crossbowman.png', heavyInfantry: './assets/sprites/units/shieldbearer.png',
+  shieldbearer: './assets/sprites/units/shieldbearer.png', lightCavalry: './assets/sprites/units/cavalry-scout.png',
+  heavyCavalry: './assets/sprites/units/heavy-cavalry.png', horseArcher: './assets/sprites/units/mounted-archer.png',
+  tradeShip: './assets/sprites/naval/merchant-carrack.png', transportShip: './assets/sprites/naval/coastal-sailing-ship.png',
+  warGalley: './assets/sprites/naval/light-trading-ship.png'
 });
 
 export const ACTION_ICON_ASSETS = Object.freeze({
-  build: './assets/icons/military/gear.png', train: './assets/icons/military/helmet.png',
-  'train-worker': './assets/icons/buildings/field.png', move: './assets/icons/military/star.png',
+  build: './assets/sprites/buildings/english-timber-house.png', train: './assets/sprites/units/swordsman.png',
+  'train-worker': './assets/sprites/units/worker.png', move: './assets/icons/military/star.png',
   'attack-move': './assets/icons/military/sword.png', hold: './assets/icons/military/shield.png',
-  gather: './assets/icons/resources/wood.png', 'select-town': './assets/icons/buildings/castle.png'
+  gather: './assets/icons/resources/wood.png', 'select-town': './assets/sprites/buildings/castle-gatehouse.png'
 });
 
 export const ENVIRONMENT_ICON_ASSETS = Object.freeze({

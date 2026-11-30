@@ -65,7 +65,8 @@ export const BUILDINGS = {
   // Морские сооружения и инфраструктура
   port: { name: 'Порт', icon: '⚓', hp: 900, size: 5.5, cost: { wood: 150, stone: 45 }, buildTime: 25, category: 'naval', color: 0x82684e, description: 'Морская логистика и стоянка кораблей.' },
   shipyard: { name: 'Верфь', icon: '🚢', hp: 850, size: 5.4, cost: { wood: 170, stone: 55 }, buildTime: 26, category: 'naval', color: 0x82684e, description: 'Строительство и ремонт кораблей.' },
-  road: { name: 'Дорожный участок', icon: '🛤️', hp: 220, size: 1.6, cost: { wood: 4 }, buildTime: 2, category: 'infrastructure', color: 0x75644c, description: 'Упрощённый участок дороги.' }
+  road: { name: 'Дорожный участок', icon: '🛤️', hp: 220, size: 1.6, cost: { wood: 4 }, buildTime: 2, category: 'infrastructure', color: 0x75644c, description: 'Упрощённый участок дороги.' },
+  bridge: { name: 'Мост', icon: '🌉', hp: 1800, size: 5.8, cost: { wood: 110, stone: 55 }, buildTime: 38, category: 'infrastructure', color: 0x806346, description: 'Переход через реку или озеро. Требует сушу с двух сторон.' }
 };
 
 export const BUILDING_CATEGORIES = {
@@ -75,7 +76,7 @@ export const BUILDING_CATEGORIES = {
   defense: { name: 'Оборона', icon: '🏰', types: ['castle','wall','gate','tower','camp'] },
   civic: { name: 'Наука и вера', icon: '📜', types: ['institute','temple','infirmary','laboratory'] },
   naval: { name: 'Море', icon: '⚓', types: ['port','shipyard'] },
-  infrastructure: { name: 'Дороги', icon: '🛤️', types: ['road'] }
+  infrastructure: { name: 'Дороги и мосты', icon: '🛤️', types: ['road','bridge'] }
 };
 
 export const UNITS = {
@@ -96,7 +97,10 @@ export const UNITS = {
   trebuchet: { name: 'Требушет', icon: '🏹', hp: 430, speed: 1.35, damage: 120, range: 32, attackRate: 5.2, cost: { food: 90, wood: 145, stone: 70, gold: 35 }, trainTime: 42, population: 3, color: 0x806448, role: 'siege' },
   catapult: { name: 'Катапульта', icon: '🪨', hp: 350, speed: 1.7, damage: 85, range: 25, attackRate: 4.2, cost: { food: 65, wood: 105, stone: 55 }, trainTime: 32, population: 3, color: 0x806448, role: 'siege' },
   ballista: { name: 'Баллиста', icon: '➶', hp: 310, speed: 2.0, damage: 62, range: 28, attackRate: 2.8, cost: { food: 55, wood: 85, stone: 30 }, trainTime: 28, population: 2, color: 0x806448, role: 'siege' },
-  batteringRam: { name: 'Таран', icon: '🪵', hp: 520, speed: 1.55, damage: 145, range: 2.6, attackRate: 3.4, cost: { food: 70, wood: 160, stone: 35 }, trainTime: 34, population: 3, color: 0x806448, role: 'siege' }
+  batteringRam: { name: 'Таран', icon: '🪵', hp: 520, speed: 1.55, damage: 145, range: 2.6, attackRate: 3.4, cost: { food: 70, wood: 160, stone: 35 }, trainTime: 34, population: 3, color: 0x806448, role: 'siege' },
+  tradeShip: { name: 'Торговое судно', icon: '⛵', hp: 420, speed: 3.8, damage: 0, range: 0, attackRate: 2, cost: { wood: 125, gold: 25 }, trainTime: 28, population: 2, color: 0x8c6b49, role: 'naval' },
+  transportShip: { name: 'Транспортный корабль', icon: '🚢', hp: 650, speed: 3.1, damage: 0, range: 0, attackRate: 2, cost: { wood: 165, gold: 25 }, trainTime: 36, population: 3, capacity: 6, color: 0x806448, role: 'naval' },
+  warGalley: { name: 'Боевая галера', icon: '⚓', hp: 820, speed: 4.2, damage: 38, range: 18, attackRate: 2.4, cost: { wood: 190, gold: 55, iron: 12 }, trainTime: 42, population: 4, color: 0x806448, role: 'naval' }
 };
 
 // Общие игровые классы доступны всем фракциям в прототипе. Названия и бонусы фракций сохранены из дизайн-библии.
@@ -127,3 +131,34 @@ export const FACTIONS = {
 };
 
 export const FACTION_KEYS = Object.keys(FACTIONS).sort((a,b)=>FACTIONS[a].name.localeCompare(FACTIONS[b].name,'ru'));
+
+
+const FACTION_BUILDING_NAMES = {
+  england: { town:'Ратуша королевства', house:'Фахверковый коттедж', farm:'Английская усадьба', storehouse:'Каменный амбар', barracks:'Королевские казармы', temple:'Приходская церковь', castle:'Нормандский замок', port:'Королевская гавань', shipyard:'Королевская верфь', stable:'Королевские конюшни', market:'Рыночная площадь', tower:'Дозорная башня' },
+  france: { town:'Сеньориальный двор', house:'Каменный бург', farm:'Мануар', storehouse:'Зерновой склад', barracks:'Рыцарские казармы', temple:'Готическое аббатство', castle:'Феодальный замок', port:'Королевская пристань', shipyard:'Верфь короны', stable:'Конюшни сеньора', market:'Бургундский рынок', tower:'Донжон' },
+  hre: { town:'Имперский ландфогт', house:'Альпийский фахверк', farm:'Горное подворье', storehouse:'Шпайхер', barracks:'Имперский арсенал', temple:'Имперская капелла', castle:'Кайзербург', port:'Речной торговый порт', shipyard:'Имперская верфь', stable:'Конный двор', market:'Цеховой рынок', tower:'Башня бургграфа' },
+  poland: { town:'Княжий двор', house:'Польская усадьба', farm:'Шляхетский фольварк', storehouse:'Зерновой гумно', barracks:'Двор дружины', temple:'Костёл', castle:'Пограничный замок', port:'Речной причал', shipyard:'Корабельная мастерская', stable:'Конюшня шляхты', market:'Торговый ряд', tower:'Стражная башня' },
+  teutons: { town:'Орденская комтурия', house:'Дом крестоносцев', farm:'Монастырское хозяйство', storehouse:'Орденский склад', barracks:'Дом рыцарей', temple:'Орденская кирха', castle:'Орденская крепость', port:'Балтийская пристань', shipyard:'Орденская верфь', stable:'Рыцарские конюшни', market:'Торговая комендатура', tower:'Башня комтура' },
+  lithuania: { town:'Княжеский град', house:'Балтийская изба', farm:'Двор земледельца', storehouse:'Амбар-поветь', barracks:'Княжеская дружина', temple:'Деревянная церковь', castle:'Городище', port:'Речной торговый двор', shipyard:'Балтийская верфь', stable:'Конный двор', market:'Купеческая площадь', tower:'Часовая башня' },
+  novgorod: { town:'Новгородский детинец', house:'Северная рубленая изба', farm:'Поместье посадника', storehouse:'Клетский амбар', barracks:'Вечевая рать', temple:'Посадская церковь', castle:'Каменный детинец', port:'Гостиный причал', shipyard:'Ладейная верфь', stable:'Княжеская конюшня', market:'Гостиный двор', tower:'Новгородская башня' },
+  horde: { town:'Ставка хана', house:'Кочевой аил', farm:'Скотный улус', storehouse:'Кочевой склад', barracks:'Ордынский тумен', temple:'Священное святилище', castle:'Крепость ставки', port:'Речной причал Орды', shipyard:'Верфь улуса', stable:'Табунный загон', market:'Караванный базар', tower:'Сторожевая башня' },
+  venice: { town:'Дворец дожа', house:'Венецианский палаццо', farm:'Лагунное поместье', storehouse:'Купеческий фондего', barracks:'Арсенал республики', temple:'Базилика', castle:'Морская цитадель', port:'Арсенал Венеции', shipyard:'Верфь лагуны', stable:'Конюшни дожа', market:'Риальто', tower:'Кампанила' },
+  genoa: { town:'Дворец коммуны', house:'Лигурийский дом', farm:'Террасное поместье', storehouse:'Купеческий склад', barracks:'Городская стража', temple:'Лигурийская церковь', castle:'Башенная цитадель', port:'Порт Генуи', shipyard:'Лигурийская верфь', stable:'Конный двор коммуны', market:'Пьяцца торговли', tower:'Башня семейства' },
+  mamluks: { town:'Эмирский диван', house:'Мамлюкский двор', farm:'Оазисное хозяйство', storehouse:'Зерновая кладовая', barracks:'Казармы мамлюков', temple:'Медресе', castle:'Цитадель эмира', port:'Красноморская гавань', shipyard:'Верфь эмира', stable:'Конюшня бахрийцев', market:'Караван-сарай', tower:'Минарет-дозор' },
+  byzantium: { town:'Стратегион', house:'Византийский дом', farm:'Фемное поместье', storehouse:'Хореум', barracks:'Тагма', temple:'Купольная базилика', castle:'Кастрон', port:'Императорская гавань', shipyard:'Дромонная верфь', stable:'Конюшни стратига', market:'Агора', tower:'Круглая башня' },
+  yuan: { town:'Ямэнь · двор управления', house:'Сыхэюань · внутренний двор', farm:'Сельское поместье', storehouse:'Лянцан · зернохранилище', barracks:'Военный гарнизон', temple:'Многоярусная пагода', castle:'Крепость Поднебесной', port:'Императорская гавань', shipyard:'Верфь великого канала', stable:'Конный двор', market:'Шицзин · рынок', tower:'Сторожевая пагода' },
+  kamakura: { town:'Дзинъя · резиденция даймё', house:'Минка · деревянный дом', farm:'Сёэн · поместье', storehouse:'Кура · амбар', barracks:'Бугёдокоро · военный двор', temple:'Дзиндзя · синтоистское святилище', castle:'Ямасиро · горная крепость', port:'Футо · гавань', shipyard:'Сэнбоку-дзё · верфь', stable:'Умагоя · конюшня', market:'Итиба · торжище', tower:'Ягура · дозорная башня' },
+  scotland: { town:'Бург клана', house:'Шотландский каменный коттедж', farm:'Хайлендская ферма', storehouse:'Каменный амбар', barracks:'Казармы клана', temple:'Кирк', castle:'Крепость Хайленда', port:'Северная гавань', shipyard:'Клановая верфь', stable:'Конюшни клана', market:'Бургский рынок', tower:'Пограничный пеле' },
+  norway: { town:'Хёвдингссет', house:'Норвежский длинный дом', farm:'Фьордовая усадьба', storehouse:'Склад длинного дома', barracks:'Дом хирда', temple:'Ставкирка', castle:'Фьордовая крепость', port:'Драккарная гавань', shipyard:'Верфь викингов', stable:'Конюшня ярла', market:'Пристанский торг', tower:'Сигнальная башня' },
+  brodniki: { town:'Пограничный острог', house:'Рубленая слободская изба', farm:'Речное подворье', storehouse:'Засечный амбар', barracks:'Сторожевая слобода', temple:'Деревянная церковь', castle:'Пограничная крепь', port:'Пристань бродников', shipyard:'Ладейная мастерская', stable:'Табунный двор', market:'Перевозный торг', tower:'Засечная башня' },
+  galicia: { town:'Галицкий княжий двор', house:'Галицкая боярская усадьба', farm:'Подольское поместье', storehouse:'Княжеский амбар', barracks:'Боярская дружина', temple:'Каменная церковь', castle:'Галицкий детинец', port:'Днестровская пристань', shipyard:'Речная верфь', stable:'Княжеский конный двор', market:'Соляной торг', tower:'Каменная башня' },
+  serbia: { town:'Жупанский двор', house:'Балканский двор', farm:'Жупанское поместье', storehouse:'Житница', barracks:'Двор стражи', temple:'Православный монастырь', castle:'Сербская крепость', port:'Речной порт', shipyard:'Моравская верфь', stable:'Конюшни жупана', market:'Торговый трг', tower:'Крепостная кула' },
+  georgia: { town:'Саэрисаво · княжий двор', house:'Картлийский дом', farm:'Горное поместье', storehouse:'Марани · амбар', barracks:'Двор азнауров', temple:'Грузинский монастырь', castle:'Горная крепость', port:'Черноморская пристань', shipyard:'Верфь Колхиды', stable:'Конюшня князя', market:'Торговая площадь', tower:'Сванская башня' },
+  assassins: { town:'Горная резиденция', house:'Персидский двор', farm:'Садовый диван', storehouse:'Кладовая караванов', barracks:'Дом фидаинов', temple:'Медресе ордена', castle:'Крепость Аламут', port:'Каспийская пристань', shipyard:'Горная верфь', stable:'Конюшня разведчиков', market:'Караванный базар', tower:'Башня наблюдения' },
+  switzerland: { town:'Кантонский ратхаус', house:'Альпийский шале', farm:'Горная ферма', storehouse:'Шпайхер кантона', barracks:'Пехотный арсенал', temple:'Горная кирха', castle:'Альпийская цитадель', port:'Речной причал', shipyard:'Озерная верфь', stable:'Конный двор кантона', market:'Кантонский торг', tower:'Перевальная башня' },
+  pirates: { town:'Каперская бухта', house:'Портовая таверна', farm:'Островное хозяйство', storehouse:'Контрабандный склад', barracks:'Пиратский лагерь', temple:'Морская часовня', castle:'Форт в бухте', port:'Пиратская гавань', shipyard:'Верфь корсаров', stable:'Пристанский загон', market:'Торговый рынок', tower:'Маячная башня' }
+};
+export function getFactionBuildingName(factionKey, type) {
+  const key = String(factionKey || '').split('::').at(-1);
+  return FACTION_BUILDING_NAMES[key]?.[type] || BUILDINGS[type]?.name || String(type || 'Постройка');
+}
