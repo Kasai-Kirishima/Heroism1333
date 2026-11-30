@@ -1,0 +1,15 @@
+HEROISM 1333 — TEST REPORT 0.8.5
+
+Automated checks
+- Node test suite: 26 passed, 0 failed.
+- Syntax check: every JavaScript source file passed `node --check`.
+- Project integrity: local imports, local assets, flags, textures and duplicate HTML IDs validated by tests.
+- Observer-mode checks: ten unique factions, no player side, no fog, no duplicate faction identity, enemy-town targeting, overview culling and capital focus.
+- Time control: observer cap 128x; normal cap remains 8x.
+
+Browser validation
+- An attempted local Chromium/Playwright launch was blocked by the execution environment with ERR_BLOCKED_BY_ADMINISTRATOR even for localhost/file URLs. Therefore a real rendered 3D screenshot, FPS reading and long-running match simulation could not be collected here.
+- This limitation is environmental and is not a claim that the game failed in the user's browser. Verify the mode on GitHub Pages after publishing.
+
+Scope
+- The spectator mode starts ten AI factions on a map of at least 2048x2048 unless a custom map is loaded. Each bot has independent faction identity, difficulty, color and resource stock. AI capital targeting is nearest-hostile-capital. The final remaining capital wins.

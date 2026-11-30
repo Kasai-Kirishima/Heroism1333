@@ -37,6 +37,7 @@
             <button id="open-map-editor" class="start-random">Редактор карт</button>
             <button id="open-game-options" class="start-random">Настройки</button>
             <button id="open-achievements-from-menu" class="start-random">🏆 Достижения</button>
+            <button id="start-observer-button" class="start-observer">◉ Наблюдать · 10 ИИ</button>
           </div>
         </div>
 
@@ -144,7 +145,7 @@
         <span id="fps-counter" class="fps-counter" title="Частота кадров">FPS: --</span>
         <div class="season-chip"><span class="season-dot"></span><img id="weather-icon" class="weather-icon" src="./assets/icons/environment/sun.png" alt="Погода"><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
         <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button>
-        <label class="time-speed-wrap" title="Скорость игрового времени"><span>ВРЕМЯ</span><select id="speed-button" class="time-speed-select" aria-label="Скорость игрового времени"><option value="0.25">×0,25</option><option value="0.5">×0,5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="8">×8</option></select></label>
+        <label class="time-speed-wrap" title="Скорость игрового времени"><span>ВРЕМЯ</span><select id="speed-button" class="time-speed-select" aria-label="Скорость игрового времени"><option value="0.25">×0,25</option><option value="0.5">×0,5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="8">×8</option><option value="16">×16</option><option value="32">×32</option><option value="64">×64</option><option value="128">×128</option></select></label>
         <button class="icon-button achievement-open-button" id="achievements-button" title="Достижения">🏆 <span id="achievement-count">0/24</span></button>
         <button class="icon-button" id="help-button" title="Управление">?</button>
       </div>
@@ -154,6 +155,12 @@
       <div id="viewport" aria-label="Игровая карта"></div>
       <div class="map-vignette"></div>
       <div class="location-ribbon"><span class="ribbon-kicker">ЗЕМЛИ КОРОНЫ</span><strong>Долина Серых Холмов</strong><span class="ribbon-line"></span><span class="ribbon-coords" id="world-clock">ДЕНЬ 1 · 06:00</span></div>
+      <aside id="observer-panel" class="observer-panel hidden" aria-label="Таблица наблюдения">
+        <div class="observer-panel-head"><div><span class="observer-kicker">РЕЖИМ НАБЛЮДАТЕЛЯ</span><strong>10 фракций · все против всех</strong></div><span class="observer-live-dot"></span></div>
+        <div class="observer-summary" id="observer-summary">Подготовка мира…</div>
+        <div id="observer-rank-list" class="observer-rank-list"></div>
+        <div class="observer-footnote">Нажми на фракцию, чтобы следить за её столицей</div>
+      </aside>
       <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span></div>
       <div class="minimap-frame"><div class="minimap-title">КАРТА МЕСТНОСТИ <span>◈</span></div><canvas id="minimap" width="180" height="140"></canvas></div>
 

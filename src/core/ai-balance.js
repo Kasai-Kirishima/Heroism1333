@@ -37,3 +37,16 @@ export function areFactionsHostile(left, right) {
   const identity = entity => entity.factionId || (entity.faction === 'player' ? 'player' : entity.faction);
   return identity(left) !== identity(right);
 }
+
+
+/** Return the closest surviving capital belonging to a different faction. */
+export function findNearestHostileTown(origin, factionId, towns) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const town of towns || []) {
+    if (town.type !== 'town' || town.hp <= 0 || !town.factionId || town.factionId === factionId) continue;
+    const distance = Math.hypot(town.x - origin.x, town.z - origin.z);
+    if (distance < nearestDistance) { nearest = town; nearestDistance = distance; }
+  }
+  return nearest;
+}

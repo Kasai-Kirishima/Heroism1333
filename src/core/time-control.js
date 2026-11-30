@@ -1,4 +1,4 @@
-export const TIME_SPEEDS = Object.freeze([0.25, 0.5, 1, 2, 3, 4, 8]);
+export const TIME_SPEEDS = Object.freeze([0.25, 0.5, 1, 2, 3, 4, 8, 16, 32, 64, 128]);
 
 export function normalizeTimeSpeed(value) {
   const speed = Number(value);
@@ -7,11 +7,12 @@ export function normalizeTimeSpeed(value) {
     Math.abs(candidate - speed) < Math.abs(best - speed) ? candidate : best, TIME_SPEEDS[0]);
 }
 
-export function nextTimeSpeed(current, direction = 1) {
-  const speed = normalizeTimeSpeed(current);
-  const index = TIME_SPEEDS.indexOf(speed);
-  const next = (index + (direction < 0 ? -1 : 1) + TIME_SPEEDS.length) % TIME_SPEEDS.length;
-  return TIME_SPEEDS[next];
+export function nextTimeSpeed(current, direction = 1, maxSpeed = 8) {
+  const available = TIME_SPEEDS.filter(value => value <= maxSpeed);
+  const speed = available.reduce((best, candidate) => Math.abs(candidate - Number(current)) < Math.abs(best - Number(current)) ? candidate : best, available[0] || 1);
+  const index = available.indexOf(speed);
+  const next = (index + (direction < 0 ? -1 : 1) + available.length) % available.length;
+  return available[next] || 1;
 }
 
 /**

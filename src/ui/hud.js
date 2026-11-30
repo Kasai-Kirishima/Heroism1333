@@ -66,27 +66,66 @@ export class HUD {
       this.renderCommands();
     });
 
-    const own = factionLabel(game.playerFaction);
+    const observer = game.config.observerMode === true;
+    const own = observer ? 'Наблюдатель' : factionLabel(game.playerFaction);
     const rivals = game.world.opponentFactions.map(factionLabel).join(', ');
     const ownLabel = document.getElementById('player-faction-label');
     const rivalsLabel = document.getElementById('opponent-factions-label');
     const ownFlag = document.getElementById('player-faction-flag');
     const topFlag = document.getElementById('top-faction-flag');
     const topName = document.getElementById('top-faction-name');
-    if (ownLabel) ownLabel.textContent = own;
-    if (rivalsLabel) rivalsLabel.textContent = `Противники: ${rivals}`;
-    if (ownFlag) { ownFlag.src = FLAG_ASSETS[game.playerFaction] || FLAG_ASSETS.england; ownFlag.alt = `Знамя: ${own}`; }
-    if (topFlag) { topFlag.src = FLAG_ASSETS[game.playerFaction] || FLAG_ASSETS.england; topFlag.alt = `Знамя: ${own}`; }
-    if (topName) topName.textContent = own;
+    if (ownLabel) ownLabel.textContent = observer ? 'РЕЖИМ НАБЛЮДАТЕЛЯ' : own;
+    if (rivalsLabel) rivalsLabel.textContent = observer ? `Фракций в матче: ${game.world.opponentFactions.length}` : `Противники: ${rivals}`;
+    if (ownFlag) { ownFlag.hidden = observer; if (!observer) { ownFlag.src = FLAG_ASSETS[game.playerFaction] || FLAG_ASSETS.england; ownFlag.alt = `Знамя: ${own}`; } }
+    if (topFlag) { topFlag.hidden = observer; if (!observer) { topFlag.src = FLAG_ASSETS[game.playerFaction] || FLAG_ASSETS.england; topFlag.alt = `Знамя: ${own}`; } }
+    if (topName) topName.textContent = observer ? '10 ИИ' : own;
     const colorDot = document.getElementById('top-faction-color-dot');
-    if (colorDot) colorDot.style.backgroundColor = `#${game.world.playerColor.toString(16).padStart(6, '0')}`;
+    if (colorDot) { colorDot.hidden = observer; if (!observer) colorDot.style.backgroundColor = `#${game.world.playerColor.toString(16).padStart(6, '0')}`; }
+    const factionChip = document.querySelector('.player-faction-chip');
+    factionChip?.classList.toggle('observer-faction-chip', observer);
+    document.getElementById('achievements-button')?.classList.toggle('hidden', observer);
+    document.getElementById('build-mode-toggle')?.classList.toggle('hidden', observer);
+    this.observerPanel = document.getElementById('observer-panel');
+    this.observerPanel?.classList.toggle('hidden', !observer);
+    this.observerPanel?.addEventListener('click', event => {
+      const row = event.target.closest('[data-observer-focus]');
+      if (row) game.focusFaction(row.dataset.observerFocus);
+    });
     if (rivalsLabel) rivalsLabel.title = game.world.opponentSettings.map(bot => `${factionLabel(bot.factionId)} · ${{easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'}[bot.difficulty] || 'Средняя'}`).join('\n');
+    const speedSelect = document.getElementById('speed-button');
+    speedSelect?.querySelectorAll('option').forEach(option => { option.disabled = !observer && Number(option.value) > 8; });
 
     this.renderResources();
     this.renderSelection();
     this.renderCommands();
     this.updateResources();
     this.updateAchievementBadge(game.achievements);
+  }
+
+  updateObserverDashboard() {
+    if (!this.game.config.observerMode || !this.observerPanel) return;
+    const alive = this.game.world.opponentFactions.filter(key => this.game.world.buildings.some(b => b.type === 'town' && b.factionId === key));
+    const units = this.game.world.units.length;
+    const buildings = this.game.world.buildings.length;
+    const summary = document.getElementById('observer-summary');
+    if (summary) summary.textContent = `В строю: ${alive.length}/10 · Юниты: ${units} · Постройки: ${buildings}`;
+    const list = document.getElementById('observer-rank-list');
+    if (!list) return;
+    const rows = this.game.world.opponentFactions.map(factionId => {
+      const bots = this.game.world.opponentSettings.find(entry => entry.factionId === factionId);
+      const factionUnits = this.game.world.units.filter(unit => unit.factionId === factionId && unit.alive);
+      const combat = factionUnits.filter(unit => unit.type !== 'worker').length;
+      const town = this.game.world.buildings.some(building => building.type === 'town' && building.factionId === factionId);
+      const buildingsCount = this.game.world.buildings.filter(building => building.factionId === factionId).length;
+      const power = combat * 1.2 + buildingsCount * 2 + (town ? 18 : 0);
+      return { factionId, bots, combat, town, buildingsCount, power };
+    }).sort((a, b) => Number(b.town) - Number(a.town) || b.power - a.power);
+    list.innerHTML = rows.map((row, index) => {
+      const color = `#${(Number(row.bots?.color ?? 0x778899) >>> 0).toString(16).padStart(6,'0').slice(-6)}`;
+      const difficulty = ({easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'})[row.bots?.difficulty] || 'Средняя';
+      const flag = FLAG_ASSETS[row.factionId] || '';
+      return `<button type="button" class="observer-rank-row ${row.town ? '' : 'eliminated'}" data-observer-focus="${row.factionId}" ${row.town ? '' : 'disabled'}><span class="observer-rank-number">${index + 1}</span><span class="observer-rank-color" style="background:${color}"></span>${flag ? `<img src="${flag}" alt="" loading="lazy">` : ''}<span class="observer-rank-name"><strong>${factionLabel(row.factionId)}</strong><small>${row.town ? difficulty : 'Выбыла'}</small></span><span class="observer-rank-power"><b>${row.combat}</b><small>войск</small></span></button>`;
+    }).join('');
   }
 
   setStatus(message) { if (this.status) this.status.textContent = message; }
@@ -159,6 +198,13 @@ export class HUD {
   }
 
   renderResources() {
+    if (this.game.config.observerMode) {
+      this.resources.innerHTML = `
+        <div class="resource observer-resource"><span class="resource-icon">⚑</span><span class="resource-info"><strong id="observer-ai-alive">10/10</strong><small>Фракции</small></span></div>
+        <div class="resource observer-resource"><span class="resource-icon">⚔</span><span class="resource-info"><strong id="observer-unit-total">0</strong><small>Юниты</small></span></div>
+        <div class="resource observer-resource"><span class="resource-icon">⌂</span><span class="resource-info"><strong id="observer-building-total">0</strong><small>Постройки</small></span></div>`;
+      return;
+    }
     this.resources.innerHTML = Object.entries(RESOURCES).map(([key, resource]) => `
       <div class="resource">
         <span class="resource-icon">${RESOURCE_ICON_ASSETS[key] ? `<img src="${RESOURCE_ICON_ASSETS[key]}" alt="" loading="lazy">` : resource.icon}</span>
@@ -168,14 +214,23 @@ export class HUD {
   }
 
   updateResources() {
-    for (const key of Object.keys(RESOURCES)) {
-      const el = document.getElementById(`res-${key}`);
-      if (el) el.textContent = fmt(this.game.resources[key]);
+    if (this.game.config.observerMode) {
+      const alive = this.game.world.opponentFactions.filter(key => this.game.world.buildings.some(b => b.type === 'town' && b.factionId === key)).length;
+      const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = String(value); };
+      set('observer-ai-alive', `${alive}/10`);
+      set('observer-unit-total', this.game.world.units.length);
+      set('observer-building-total', this.game.world.buildings.length);
+      this.updateObserverDashboard();
+    } else {
+      for (const key of Object.keys(RESOURCES)) {
+        const el = document.getElementById(`res-${key}`);
+        if (el) el.textContent = fmt(this.game.resources[key]);
+      }
     }
     const population = document.getElementById('res-pop');
     const selectedBuilding = this.game.selection.length === 1 && this.game.world.buildings.includes(this.game.selection[0]) ? this.game.selection[0] : null;
     if (selectedBuilding?.queue?.length) this.renderCommands();
-    if (population) population.textContent = `${this.game.population()}/${this.game.populationCap()}`;
+    if (population && !this.game.config.observerMode) population.textContent = `${this.game.population()}/${this.game.populationCap()}`;
     const season = document.getElementById('season-label');
     if (season) season.textContent = `${this.game.season} · ${this.game.year}`;
     const weather = document.getElementById('weather-label');
@@ -197,7 +252,7 @@ export class HUD {
   renderSelection() {
     const list = this.game.selection;
     if (!list.length) {
-      this.selection.innerHTML = '<div class="selection-empty"><div class="selection-emblem">✥</div><div><strong>Ничего не выбрано</strong><span>Выберите жителя, отряд или здание</span></div></div>';
+      this.selection.innerHTML = this.game.config.observerMode ? '<div class="selection-empty"><div class="selection-emblem">◉</div><div><strong>Наблюдение за ИИ</strong><span>Нажмите на юнита, здание или фракцию в таблице, чтобы изучить её</span></div></div>' : '<div class="selection-empty"><div class="selection-emblem">✥</div><div><strong>Ничего не выбрано</strong><span>Выберите жителя, отряд или здание</span></div></div>';
       return;
     }
     if (list.length > 1) {
@@ -244,6 +299,14 @@ export class HUD {
   renderCommands() {
     const list = this.game.selection;
     let html = '';
+    if (this.game.config.observerMode) {
+      this.showBuildCatalog = false;
+      this.commandTitle.textContent = 'Инспектор мира';
+      html = '<div class="observer-command-note">Свободное наблюдение: приказы отключены. Выберите любой отряд или постройку, чтобы посмотреть состояние.</div>';
+      this.commands.classList.remove('build-mode');
+      this.commands.innerHTML = html;
+      return;
+    }
     this.commands.classList.remove('build-mode');
     document.getElementById('build-mode-toggle')?.classList.toggle('active', this.showBuildCatalog);
 
@@ -367,12 +430,12 @@ export class HUD {
       return `#${(Number(raw) >>> 0).toString(16).padStart(6, '0').slice(-6)}`;
     };
     for (const building of this.game.world.buildings) {
-      if (building.faction === 'enemy' && !this.game.fog.isVisible(building.x, building.z)) continue;
+      if (!this.game.config.observerMode && building.faction === 'enemy' && !this.game.fog.isVisible(building.x, building.z)) continue;
       const point = map(building.x, building.z); c.fillStyle = sideColor(building.factionId);
       c.fillRect(point.x - 2.8, point.y - 2.8, 5.6, 5.6);
     }
     for (const unit of this.game.world.units) {
-      if (unit.faction === 'enemy' && !this.game.fog.isVisible(unit.x, unit.z)) continue;
+      if (!this.game.config.observerMode && unit.faction === 'enemy' && !this.game.fog.isVisible(unit.x, unit.z)) continue;
       const point = map(unit.x, unit.z); c.fillStyle = sideColor(unit.factionId);
       c.fillRect(point.x - 1.2, point.y - 1.2, 2.4, 2.4);
     }

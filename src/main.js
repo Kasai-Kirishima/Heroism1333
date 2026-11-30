@@ -1,6 +1,7 @@
 import { FACTIONS, FACTION_KEYS } from './data/catalog.js';
 import { FLAG_ASSETS } from './data/assets.js';
 import { AchievementTracker, ACHIEVEMENT_DEFINITIONS } from './core/achievements.js';
+import { createObserverConfig } from './core/observer-mode.js';
 
 const menu=document.getElementById('start-screen');
 const gameShell=document.getElementById('game-shell');
@@ -187,18 +188,28 @@ function currentPartyConfig(mapDataOverride=undefined){
     startWeather:document.getElementById('start-weather-select').value,startArmy:document.getElementById('start-army-check').checked,mapData:mapDataOverride===undefined?loadedMapData:mapDataOverride,clientSettings
   };
 }
-async function startGame(mapDataOverride=undefined){
+async function startGame(mapDataOverride=undefined, configOverride=null){
   if(activeGame)return;
-  const config=currentPartyConfig(mapDataOverride);
+  const config=configOverride || currentPartyConfig(mapDataOverride);
   if(!config.opponentFactions.length){document.getElementById('start-error').textContent='Выберите хотя бы одного противника.';return;}
   document.getElementById('start-error').textContent='';
-  const button=document.getElementById('start-game-button');button.disabled=true;button.textContent='Загрузка…';
+  const button=document.getElementById(config.observerMode?'start-observer-button':'start-game-button');button.disabled=true;button.textContent='Загрузка…';
   try{
     const {Game}=await import('./core/game.js');menu.classList.add('start-screen-hidden');gameShell.classList.remove('game-shell-start-hidden');
     activeGame=new Game(viewport,config);
-  }catch(error){console.error('Heroism 1333 failed to start:',error);menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');document.getElementById('start-error').textContent=`Не удалось запустить игру: ${String(error?.message||error)}`;button.disabled=false;button.innerHTML='Начать игру <span>→</span>';}
+  }catch(error){console.error('Heroism 1333 failed to start:',error);menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');document.getElementById('start-error').textContent=`Не удалось запустить игру: ${String(error?.message||error)}`;button.disabled=false;button.innerHTML=config.observerMode?'◉ Наблюдать · 10 ИИ':'Начать игру <span>→</span>';}
 }
 document.getElementById('start-game-button').addEventListener('click',()=>startGame());
+
+document.getElementById('start-observer-button').addEventListener('click', () => {
+  const base = currentPartyConfig();
+  const factions = shuffled(FACTION_KEYS).slice(0, 10);
+  const difficultyMix = ['easy','normal','normal','normal','hard','normal','hard','easy','expert','hard'];
+  const colors = ['#b5524a','#5475a6','#bd963c','#53885f','#9165a3','#3b8e91','#cf7745','#828c9d','#b65f8a','#9c8f63'];
+  const observerConfig = createObserverConfig(base, factions, difficultyMix, colors);
+  document.getElementById('start-error').textContent = '';
+  startGame(undefined, observerConfig);
+});
 
 async function openEditor(){
   if(activeEditor)return;

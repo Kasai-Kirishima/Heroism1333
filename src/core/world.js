@@ -20,9 +20,10 @@ export class World {
     this.mapSize = terrain.size;
     this.config = config;
     this.startArmy = config.startArmy !== false;
-    this.playerFaction = config.playerFaction || 'england';
+    this.observerMode = config.observerMode === true;
+    this.playerFaction = this.observerMode ? null : (config.playerFaction || 'england');
     this.enemyFaction = config.enemyFaction || 'france';
-    this.opponentFactions = (Array.isArray(config.opponentFactions) && config.opponentFactions.length ? config.opponentFactions : [this.enemyFaction]).filter((key, i, list) => FACTIONS[key] && key !== this.playerFaction && list.indexOf(key) === i).slice(0, 8);
+    this.opponentFactions = (Array.isArray(config.opponentFactions) && config.opponentFactions.length ? config.opponentFactions : [this.enemyFaction]).filter((key, i, list) => FACTIONS[key] && (this.observerMode || key !== this.playerFaction) && list.indexOf(key) === i).slice(0, this.observerMode ? 10 : 8);
     if (!this.opponentFactions.length) this.opponentFactions = [this.enemyFaction];
     this.playerColor = colorFromHex(config.playerColor, FACTIONS[this.playerFaction]?.color ?? 0x4b7187);
     this.opponentSettings = this.opponentFactions.map((factionId, index) => {
@@ -31,13 +32,42 @@ export class World {
     });
     this.opponentByFaction = new Map(this.opponentSettings.map(entry => [entry.factionId, entry]));
     this.enemyColor = this.opponentSettings[0]?.color ?? (FACTIONS[this.enemyFaction]?.color ?? 0x9b5548);
-    this.playerStart = terrain.nearestWalkable(-this.mapSize * .32, 0);
-    const spread = Math.min(.95, (this.opponentFactions.length - 1) * .16);
-    this.opponentStarts = this.opponentFactions.map((factionId, i) => {
-      const angle = this.opponentFactions.length === 1 ? 0 : -spread + spread * 2 * i / (this.opponentFactions.length - 1);
-      const nominal = terrain.nearestWalkable(Math.cos(angle) * this.mapSize * .32, Math.sin(angle) * this.mapSize * .32);
-      return { factionId, ...nominal };
-    });
+    this.playerStart = this.observerMode
+      ? terrain.nearestWalkable(0, 0)
+      : terrain.nearestWalkable(-this.mapSize * .32, 0);
+    if (this.observerMode) {
+      // A full ring distributes ten AI capitals around the map instead of
+      // squeezing all opponents into the same side of the battlefield.
+      const radius = this.mapSize * .355;
+      const placed = [];
+      this.opponentStarts = this.opponentFactions.map((factionId, i) => {
+        const angle = -Math.PI / 2 + (Math.PI * 2 * i) / this.opponentFactions.length;
+        const desired = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+        let nominal = terrain.nearestWalkable(desired.x, desired.z);
+        const minimumGap = this.mapSize * .14;
+        const hasRoom = point => placed.every(other => Math.hypot(point.x - other.x, point.z - other.z) >= minimumGap);
+        if (!hasRoom(nominal)) {
+          let found = null;
+          for (let ring = 12; ring <= 132 && !found; ring += 12) {
+            for (let sample = 0; sample < 24; sample++) {
+              const a = sample / 24 * Math.PI * 2;
+              const candidate = terrain.nearestWalkable(desired.x + Math.cos(a) * ring, desired.z + Math.sin(a) * ring);
+              if (hasRoom(candidate)) { found = candidate; break; }
+            }
+          }
+          if (found) nominal = found;
+        }
+        placed.push(nominal);
+        return { factionId, ...nominal };
+      });
+    } else {
+      const spread = Math.min(.95, (this.opponentFactions.length - 1) * .16);
+      this.opponentStarts = this.opponentFactions.map((factionId, i) => {
+        const angle = this.opponentFactions.length === 1 ? 0 : -spread + spread * 2 * i / (this.opponentFactions.length - 1);
+        const nominal = terrain.nearestWalkable(Math.cos(angle) * this.mapSize * .32, Math.sin(angle) * this.mapSize * .32);
+        return { factionId, ...nominal };
+      });
+    }
     this.enemyStart = this.opponentStarts[0];
     this.startByFaction = new Map(this.opponentStarts.map(start => [start.factionId, start]));
     this.units = [];
@@ -56,12 +86,13 @@ export class World {
       waveTimer: Math.max(140, getAIDifficulty(setting.difficulty).waveSeconds * 1.1),
       waveNumber: 0,
       lastOrder: 0,
-      nextWorkerAt: 0
+      nextWorkerAt: 0,
+      buildTimer: 45
     }]));
     // Legacy aggregate alias retained for older helper code; the economy and AI use per-bot stocks.
     this.ai = { waveTimer: 210, waveNumber: 0, waveUnits: [], thinkTimer: 0, stock: makeAIStartingStock(this.opponentFactions.length), lastOrder: 0 };
     this.createTerrainProps();
-    this.createStartingSettlement();
+    if (!this.observerMode) this.createStartingSettlement();
     this.opponentStarts.forEach(start => this.createEnemyCamp(start));
   }
 
@@ -95,7 +126,8 @@ export class World {
     };
 
     // Resource pockets are deliberately placed near both starting settlements so that the first minutes are playable.
-    for (const start of [this.playerStart, ...this.opponentStarts]) {
+    const startPoints = [...(this.observerMode ? [] : [this.playerStart]), ...this.opponentStarts];
+    for (const start of startPoints) {
       for (let i = 0; i < 8; i++) {
         const a = rand() * Math.PI * 2, r = 25 + rand() * 19;
         addNode('wood', start.x + Math.cos(a) * r, start.z + Math.sin(a) * r, 180);
@@ -327,7 +359,7 @@ export class World {
     return list.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] || null;
   }
 
-  placeBuilding(type, x, z, side = 'player') { return this.createBuilding(type, x, z, side, false); }
+  placeBuilding(type, x, z, side = 'player', factionId = null) { return this.createBuilding(type, x, z, side, false, factionId); }
 
   disposeBuilding(building) {
     this.scene.remove(building.mesh);

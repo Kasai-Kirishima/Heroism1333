@@ -7,7 +7,7 @@ import { InputController } from './input.js';
 import { HUD } from '../ui/hud.js';
 import { FogOfWar } from './fog.js';
 import { Environment } from './environment.js';
-import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock } from './ai-balance.js';
+import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock, findNearestHostileTown } from './ai-balance.js';
 import { AchievementTracker } from './achievements.js';
 import { nextTimeSpeed, normalizeTimeSpeed, getSimulationSteps } from './time-control.js';
 
@@ -17,7 +17,7 @@ export class Game {
   constructor(viewport, config = {}) {
     this.viewport = viewport;
     this.config = { mapSize: 1024, relief: 64, water: 34, seed: 1333, ...config };
-    this.playerFaction = this.config.playerFaction || 'england';
+    this.playerFaction = this.config.observerMode ? null : (this.config.playerFaction || 'england');
     this.enemyFaction = this.config.enemyFaction || 'france';
     const setup = createScene(viewport, this.config);
     this.scene = setup.scene; this.camera = setup.camera; this.renderer = setup.renderer; this.sun = setup.sun;
@@ -26,10 +26,11 @@ export class Game {
     this.environment = new Environment(this.scene, this.sun, setup.hemi, this.terrain, { ...this.config, startHour: this.startHour, season: 'Весна' });
     this.world = new World(this.scene, this.terrain, this.config);
     this.fog = new FogOfWar(this.scene, this.terrain, this.world);
+    if (this.config.observerMode || this.config.noFog) this.fog.disable();
     this.resources = { food: 260, wood: 390, stone: 220, gold: 130 };
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
-    this.cameraTarget = new THREE.Vector3(this.world.playerStart.x, 0, this.world.playerStart.z);
-    this.cameraYaw = 0; this.cameraPitch = .86; this.cameraDistance = Math.min(112, Math.max(78, this.mapSize * .31));
+    this.cameraTarget = new THREE.Vector3(this.config.observerMode ? 0 : this.world.playerStart.x, 0, this.config.observerMode ? 0 : this.world.playerStart.z);
+    this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.02 : .86; this.cameraDistance = this.config.observerMode ? Math.max(330, this.mapSize * 1.22) : Math.min(112, Math.max(78, this.mapSize * .31));
     this.paused = false; this.speed = 1; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
     this.day = 1; this.year = 1333; this.season = 'Весна'; this.gameOver = false; this.shiftHeld = false;
     this.attackMovePending = false;
@@ -39,7 +40,7 @@ export class Game {
     this.input = new InputController(this); this.hud = new HUD(this);
     this.achievements = new AchievementTracker({ onUnlock: achievement => this.hud.showAchievement(achievement) });
     this.hud.updateAchievementBadge(this.achievements);
-    this.achievements.record('matchStarted', {}, this.achievementContext());
+    if (!this.config.observerMode) this.achievements.record('matchStarted', {}, this.achievementContext());
     this.applyCamera(); this.bind();
     this.hud.renderCommands(); this.hud.updateMinimap();
     this.animate = this.animate.bind(this); requestAnimationFrame(this.animate);
@@ -67,7 +68,7 @@ export class Game {
     this.fogTimer += dt;
     if (this.fogTimer >= .55) { this.fogTimer = 0; this.fog.update(); }
     if (!this.paused && !this.gameOver) {
-      for (const scaledStep of getSimulationSteps(frameDelta, this.speed)) this.stepSimulation(scaledStep);
+      for (const scaledStep of getSimulationSteps(frameDelta, this.speed, { maxStep: this.config.observerMode ? .2 : 1 / 30 })) this.stepSimulation(scaledStep);
     }
     this.healthTimer += dt;
     if (this.healthTimer >= .2) { this.healthTimer = 0; this.updateHealthBars(); }
@@ -92,16 +93,16 @@ export class Game {
 
   stepSimulation(scaled) {
     this.elapsed += scaled;
-    this.achievements.tick(scaled, this.achievementContext());
+    if (!this.config.observerMode) this.achievements.tick(scaled, this.achievementContext());
     this.achievementTimer += scaled;
     if (this.achievementTimer >= 1) {
       this.achievementTimer -= 1;
-      this.achievements.updateArmyPeak(this.world.units.filter(u => u.faction === 'player' && u.alive && u.type !== 'worker').length, this.achievementContext());
+      if (!this.config.observerMode) this.achievements.updateArmyPeak(this.world.units.filter(u => u.faction === 'player' && u.alive && u.type !== 'worker').length, this.achievementContext());
     }
     this.fogAchievementTimer += scaled;
     if (this.fogAchievementTimer >= 10) {
       this.fogAchievementTimer -= 10;
-      this.achievements.updateExploration(this.fog.exploredPercent(), this.achievementContext());
+      if (!this.config.observerMode) this.achievements.updateExploration(this.fog.exploredPercent(), this.achievementContext());
     }
     this.syncCalendar();
     this.environment.update(scaled, this.elapsed, this.season, this.cameraTarget);
@@ -376,7 +377,22 @@ export class Game {
         const isTown = target.type === 'town', isPlayer = target.faction === 'player';
         if (!isPlayer && attacker?.faction === 'player') this.achievements.record('enemyBuildingDestroyed', { type: target.type }, this.achievementContext());
         this.world.disposeBuilding(target);
-        if (isTown && isPlayer) {
+        if (this.config.observerMode && isTown) {
+          const survivingTowns = this.world.buildings.filter(b => b.type === 'town' && b.faction === 'enemy');
+          if (survivingTowns.length === 1) {
+            const winner = survivingTowns[0].factionId;
+            this.gameOver = true;
+            this.hud.toast(`${FACTIONS[winner]?.name || winner} побеждает в наблюдаемой партии.`);
+            this.hud.setStatus(`Победитель: ${FACTIONS[winner]?.name || winner}`);
+            this.showObserverEndScreen(winner);
+          } else if (!survivingTowns.length) {
+            this.gameOver = true;
+            this.hud.setStatus('Все фракции выбыли');
+            this.showObserverEndScreen(null);
+          } else {
+            this.hud.toast(`${FACTIONS[target.factionId]?.name || 'Фракция'} выбыла. Осталось: ${survivingTowns.length}.`);
+          }
+        } else if (isTown && isPlayer) {
           this.gameOver = true;
           this.achievements.record('matchLost', {}, this.achievementContext());
           this.hud.toast('Ваш центр поселения пал. Партия окончена.');
@@ -448,7 +464,7 @@ export class Game {
     const threat = this.findHostileFor(u, threatRange, false);
     if (threat) { u.order = { type: 'attack', target: threat }; return; }
     if (u.aiRole === 'raider' && order.type === 'idle') {
-      const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
+      const town = this.nearestHostileTown(u);
       if (town) u.order = { type: 'attackMove', x: town.x, z: town.z, target: null };
     } else if (u.aiRole === 'guard' && order.type === 'idle') {
       const home = u.homeBase || this.world.enemyStart;
@@ -456,8 +472,29 @@ export class Game {
     }
   }
 
+  nearestHostileTown(entity) {
+    return findNearestHostileTown(entity, entity.factionId, this.world.buildings);
+  }
+
+  findAIBuildSpot(town, type, factionId) {
+    const radius = BUILDINGS[type]?.size || 4;
+    const seedAngle = (this.world.opponentFactions.indexOf(factionId) || 0) * 2.399963;
+    for (let ring = 27; ring <= 76; ring += 7) {
+      for (let i = 0; i < 16; i++) {
+        const angle = seedAngle + i * Math.PI * 2 / 16;
+        const point = this.terrain.nearestWalkable(town.x + Math.cos(angle) * ring, town.z + Math.sin(angle) * ring);
+        if (Math.hypot(point.x - town.x, point.z - town.z) < 22 || this.terrain.isWater(point.x, point.z)) continue;
+        const footprint = this.terrain.getFootprintStats(point.x, point.z, radius * .52, 0, 3);
+        if (!footprint || footprint.blocked || footprint.heightRange > 1.35) continue;
+        const blocked = this.world.buildings.some(b => Math.hypot(b.x - point.x, b.z - point.z) < (b.radius + radius * .72 + 5))
+          || this.world.units.some(u => u.alive && Math.hypot(u.x - point.x, u.z - point.z) < (u.radius + radius * .55 + 3));
+        if (!blocked) return point;
+      }
+    }
+    return null;
+  }
+
   strategyTick() {
-    const playerTown = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     for (const ai of this.world.aiByFaction.values()) {
       const factionId = ai.factionId;
       const profile = ai.profile || getAIDifficulty(ai.difficulty);
@@ -489,25 +526,60 @@ export class Game {
       }
 
       const desiredWorkers = profile.unitCap >= 20 ? 5 : profile.unitCap >= 15 ? 4 : 3;
-      if (ownWorkers < desiredWorkers && stock.food >= 35) {
-        const town = ownBuildings.find(b => b.type === 'town');
-        if (town) {
-          stock.food -= 35;
-          this.world.createUnit('worker', town.x + 7, town.z + 7, 'enemy', factionId);
+      const town = ownBuildings.find(b => b.type === 'town');
+      if (ownWorkers < desiredWorkers && stock.food >= 35 && town) {
+        stock.food -= 35;
+        this.world.createUnit('worker', town.x + 7, town.z + 7, 'enemy', factionId);
+      }
+      // Give newly recruited idle villagers a nearby resource job rather than
+      // leaving them standing at the town centre.
+      const idleWorker = ownUnits.find(unit => unit.type === 'worker' && unit.order?.type === 'idle');
+      if (idleWorker && town) {
+        const wanted = stock.stone < 75 ? 'stone' : stock.gold < 40 ? 'gold' : stock.wood < 125 ? 'wood' : 'food';
+        const node = this.world.resources
+          .filter(resource => resource.kind === wanted && resource.amount > 0 && Math.hypot(resource.x - town.x, resource.z - town.z) < 115)
+          .sort((a, b) => Math.hypot(a.x - town.x, a.z - town.z) - Math.hypot(b.x - town.x, b.z - town.z))[0];
+        if (node) idleWorker.order = { type: 'gather', target: node };
+      }
+
+      // In spectator mode AI factions visibly develop their settlements as well
+      // as recruiting armies, making the simulation less static to observe.
+      if (this.config.observerMode && town) {
+        ai.buildTimer = (ai.buildTimer ?? 45) - 1;
+        const inProgress = ownBuildings.some(b => !b.complete);
+        if (ai.buildTimer <= 0 && !inProgress) {
+          const has = type => ownBuildings.some(b => b.type === type);
+          const houses = ownBuildings.filter(b => b.type === 'house').length;
+          const buildType = !has('archery') ? 'archery'
+            : !has('smithy') ? 'smithy'
+            : houses < 2 ? 'house'
+            : !has('stable') && (ai.waveNumber > 8) ? 'stable'
+            : !has('tower') ? 'tower'
+            : null;
+          const cost = buildType ? BUILDINGS[buildType]?.cost : null;
+          if (buildType && cost && canAffordStock(stock, cost)) {
+            const spot = this.findAIBuildSpot(town, buildType, factionId);
+            if (spot) {
+              spendStock(stock, cost);
+              this.world.createBuilding(buildType, spot.x, spot.z, 'enemy', false, factionId);
+              ai.buildTimer = buildType === 'house' ? 58 : 82;
+            } else ai.buildTimer = 25;
+          } else ai.buildTimer = 24;
         }
       }
 
       ai.waveTimer -= 1;
       const minForce = ai.difficulty === 'easy' ? 5 : ai.difficulty === 'expert' ? 4 : 6;
-      if (ai.waveTimer <= 0 && ownCombat >= minForce && playerTown) {
+      const targetTown = town ? this.nearestHostileTown(town) : null;
+      if (ai.waveTimer <= 0 && ownCombat >= minForce && targetTown) {
         const force = ownUnits.filter(u => u.type !== 'worker' && u.aiRole !== 'raider');
         for (const u of force) {
           u.aiRole = 'raider';
-          u.order = { type: 'attackMove', x: playerTown.x, z: playerTown.z, target: null };
+          u.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null };
         }
         ai.waveTimer = profile.waveSeconds;
         ai.lastOrder = this.elapsed;
-        if (force.length) this.hud.toast(`${FACTIONS[factionId]?.name || 'Противник'} выступает в поход.`);
+        if (force.length && !this.config.observerMode) this.hud.toast(`${FACTIONS[factionId]?.name || 'Противник'} выступает в поход.`);
       }
     }
   }
@@ -736,9 +808,9 @@ export class Game {
     if (b) { this.select([b]); this.cameraTarget.set(b.x, this.terrain.getHeight(b.x, b.z), b.z); this.applyCamera(); }
   }
   togglePause() { this.paused = !this.paused; this.hud.toast(this.paused ? 'Время остановлено.' : 'Время снова идёт.'); this.hud.updateResources(); }
-  setSpeed(value) { this.speed = normalizeTimeSpeed(value); this.hud.updateResources(); }
-  cycleSpeed(direction = 1) { this.speed = nextTimeSpeed(this.speed, direction); this.hud.updateResources(); }
-  zoomCamera(delta) { this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + delta * .05, 28, Math.max(170, this.mapSize * .65)); this.applyCamera(); }
+  setSpeed(value) { const max = this.config.observerMode ? 128 : 8; this.speed = Math.min(max, normalizeTimeSpeed(value)); this.hud.updateResources(); }
+  cycleSpeed(direction = 1) { this.speed = nextTimeSpeed(this.speed, direction, this.config.observerMode ? 128 : 8); this.hud.updateResources(); }
+  zoomCamera(delta) { const maxDistance = this.config.observerMode ? this.mapSize * 1.72 : Math.max(170, this.mapSize * .65); this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + delta * .05, 28, maxDistance); this.applyCamera(); }
   rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .42, 1.48); this.applyCamera(); }
 
   panCamera(right, forward, dt) {
@@ -773,6 +845,22 @@ export class Game {
     const overlay = document.createElement('div'); overlay.className = 'end-screen';
     overlay.innerHTML = `<div class="end-card"><div class="end-symbol">${victory ? '✦' : '⚑'}</div><h2>${victory ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}</h2><button type="button">Новая партия</button></div>`;
     this.viewport.appendChild(overlay); overlay.querySelector('button').addEventListener('click', () => window.location.reload());
+  }
+
+  showObserverEndScreen(winnerFaction) {
+    const overlay = document.createElement('div'); overlay.className = 'end-screen';
+    const winner = winnerFaction ? FACTIONS[winnerFaction]?.name || winnerFaction : 'Нет победителя';
+    overlay.innerHTML = `<div class="end-card observer-end-card"><div class="end-symbol">♛</div><h2>ПОБЕДИТЕЛЬ</h2><p>${winner}</p><button type="button">Новая партия</button></div>`;
+    this.viewport.appendChild(overlay);
+    overlay.querySelector('button').addEventListener('click', () => window.location.reload());
+  }
+
+  focusFaction(factionId) {
+    const town = this.world.buildings.find(building => building.type === 'town' && building.factionId === factionId);
+    if (!town) return;
+    this.cameraTarget.set(town.x, this.terrain.getHeight(town.x, town.z), town.z);
+    if (this.config.observerMode) this.cameraDistance = Math.min(this.cameraDistance, Math.max(150, this.mapSize * .24));
+    this.applyCamera();
   }
 
   updateTorchLighting(dt = 0) {
@@ -824,7 +912,11 @@ export class Game {
 
   updateWorldCulling(){
     const cam=this.camera.position;
-    const maxDistance=Math.min(950,Math.max(260,this.cameraDistance*5.2+190));
+    // Spectator mode intentionally renders the entire battle map: distant bot
+    // camps, herds and resource clusters must never disappear from the overview.
+    const maxDistance=this.config.observerMode
+      ? Math.max(this.mapSize * 1.02, this.cameraDistance * 1.35)
+      : Math.min(950,Math.max(260,this.cameraDistance*5.2+190));
     const maxSq=maxDistance*maxDistance;
     for(const node of this.world.resources){
       const dx=node.x-cam.x,dz=node.z-cam.z;

@@ -118,7 +118,10 @@ export class InputController {
     if (hit.entity) {
       const entity = hit.entity;
       const isOwn = entity.faction === 'player';
-      if (isOwn && (this.game.world.units.includes(entity) || this.game.world.buildings.includes(entity))) {
+      const inspectable = this.game.config.observerMode
+        ? (this.game.world.units.includes(entity) || this.game.world.buildings.includes(entity))
+        : isOwn;
+      if (inspectable && (this.game.world.units.includes(entity) || this.game.world.buildings.includes(entity))) {
         if (shift) {
           const current = [...this.game.selection];
           if (current.includes(entity)) this.game.select(current.filter(x => x !== entity));
@@ -131,6 +134,7 @@ export class InputController {
   rightClick() {
     if (this.game.ghost) { this.game.cancelBuild(); return; }
     const hit = this.cast();
+    if (this.game.config.observerMode) return;
     const selected = this.game.selection.filter(e => this.game.world.units.includes(e) && e.faction === 'player');
     if (!selected.length || !hit) return;
     if (hit.entity) {
@@ -181,7 +185,7 @@ export class InputController {
     const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x), minY = Math.min(a.y, b.y), maxY = Math.max(a.y, b.y);
     const found = [];
     for (const unit of this.game.world.units) {
-      if (unit.faction !== 'player') continue;
+      if (!this.game.config.observerMode && unit.faction !== 'player') continue;
       const v = unit.mesh.position.clone().project(this.camera);
       const rect = this.viewport.getBoundingClientRect();
       const px = (v.x * .5 + .5) * rect.width + rect.left;

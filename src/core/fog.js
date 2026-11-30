@@ -5,6 +5,7 @@ export class FogOfWar {
     this.scene = scene;
     this.terrain = terrain;
     this.world = world;
+    this.enabled = true;
     this.resolution = Math.min(360, Math.max(128, Math.ceil(terrain.size / 8)));
     this.cell = terrain.size / this.resolution;
     this.state = new Uint8Array(this.resolution * this.resolution); // 0 unknown, 1 explored, 2 visible
@@ -71,7 +72,27 @@ export class FogOfWar {
     return sources;
   }
 
+  disable() {
+    this.enabled = false;
+    this.state.fill(2);
+    this.mesh.visible = false;
+    this.applyEntityVisibility();
+  }
+
+  enable() {
+    this.enabled = true;
+    this.mesh.visible = true;
+    this.update(true);
+  }
+
   update(force = false) {
+    if (!this.enabled) {
+      this.state.fill(2);
+      this.mesh.visible = false;
+      this.applyEntityVisibility();
+      return;
+    }
+    this.mesh.visible = true;
     const sources = this.sources();
     const r = this.resolution, half = this.terrain.half, cell = this.cell;
     const visible = new Uint8Array(this.state.length);
@@ -120,13 +141,13 @@ export class FogOfWar {
     if (ix < 0 || iz < 0 || ix >= this.resolution || iz >= this.resolution) return -1;
     return iz * this.resolution + ix;
   }
-  isVisible(x, z) { const i = this.cellIndex(x,z); return i >= 0 && this.state[i] === 2; }
-  exploredPercent() { let count = 0; for (let i = 0; i < this.state.length; i++) if (this.state[i] > 0) count++; return count / this.state.length * 100; }
-  isExplored(x, z) { const i = this.cellIndex(x,z); return i >= 0 && this.state[i] > 0; }
+  isVisible(x, z) { if (!this.enabled) return true; const i = this.cellIndex(x,z); return i >= 0 && this.state[i] === 2; }
+  exploredPercent() { if (!this.enabled) return 100; let count = 0; for (let i = 0; i < this.state.length; i++) if (this.state[i] > 0) count++; return count / this.state.length * 100; }
+  isExplored(x, z) { if (!this.enabled) return true; const i = this.cellIndex(x,z); return i >= 0 && this.state[i] > 0; }
 
   applyEntityVisibility() {
     for (const entity of [...this.world.units, ...this.world.buildings]) {
-      if (entity.faction === 'player') {
+      if (!this.enabled || entity.faction === 'player') {
         entity.mesh.visible = true;
         if (entity.healthBar) entity.healthBar.visible = entity.selected || entity.hp < entity.maxHp;
       } else {
@@ -139,6 +160,7 @@ export class FogOfWar {
   }
 
   drawMinimap(ctx, width, height) {
+    if (!this.enabled) return;
     // Preserve the terrain already drawn by the HUD and replace only unknown pixels.
     const r = this.resolution;
     const image = ctx.getImageData(0, 0, width, height);
