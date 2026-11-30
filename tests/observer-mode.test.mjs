@@ -57,3 +57,14 @@ test('observer mode has no player settlement and creates a town for every AI fac
   assert.match(source, /this\.opponentStarts\.forEach\(start => this\.createEnemyCamp\(start\)\)/);
   assert.match(source, /this\.createBuilding\('town', x, z, 'enemy', true, factionId\)/);
 });
+
+test('observer configuration supports sixteen opponents and does not ban repeated factions', () => {
+  const repeated = Array.from({ length: 17 }, (_, index) => index % 2 ? 'france' : 'england');
+  const config = createObserverConfig({ mapSize: 3072, seed: 7331 }, repeated, repeated.map((_, i) => i % 2 ? 'hard' : 'easy'));
+  assert.equal(config.opponentFactions.length, 16, 'sixteen slots are accepted and excess entries are safely capped');
+  assert.equal(config.opponentFactions[0], 'england');
+  assert.equal(config.opponentFactions[1], 'france');
+  assert.equal(config.opponentFactions[2], 'england');
+  assert.equal(config.opponentSettings[1].difficulty, 'hard');
+  assert.equal(config.mapSize, 3072);
+});

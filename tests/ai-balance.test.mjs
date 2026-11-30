@@ -125,7 +125,8 @@ test('each opponent receives independent resource stock', () => {
 
 test('content catalogue retains all design-bible factions and buildings', () => {
   assert.equal(Object.keys(FACTIONS).length, 23);
-  assert.equal(Object.keys(BUILDINGS).length, 34);
+  assert.ok(Object.keys(BUILDINGS).length >= 34, 'building catalogue may expand beyond the original 34');
+  for (const id of ['fishingHut', 'herbGarden', 'saltworks']) assert.ok(BUILDINGS[id], `${id} extends food and medicine production`);
   for (const [id, building] of Object.entries(BUILDINGS)) {
     assert.ok(building.name, `${id} needs a display name`);
     assert.ok(Number.isFinite(building.hp) && building.hp > 0, `${id} needs positive HP`);

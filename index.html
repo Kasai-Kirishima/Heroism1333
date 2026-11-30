@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
   <meta name="theme-color" content="#111a20" />
   <meta name="description" content="Heroism 1333 — средневековая 3D стратегия в реальном времени." />
   <title>Heroism 1333</title>
@@ -37,7 +37,7 @@
             <button id="open-map-editor" class="start-random">Редактор карт</button>
             <button id="open-game-options" class="start-random">Настройки</button>
             <button id="open-achievements-from-menu" class="start-random">🏆 Достижения</button>
-            <button id="start-observer-button" class="start-observer">◉ Наблюдать · 10 ИИ</button>
+            <button id="training-mode-button" class="start-random">Тренировка</button><button id="start-observer-button" class="start-observer">◉ Наблюдать · ИИ</button>
           </div>
         </div>
 
@@ -46,8 +46,8 @@
           <h1>Настройки <em>партии</em></h1>
           <div class="start-settings">
             <div class="party-section-title">Противники</div>
-            <label>КОЛИЧЕСТВО ПРОТИВНИКОВ<select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противника</option><option value="3">3 противника</option><option value="4">4 противника</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option></select></label>
-            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайные фракции противников</label>
+            <label>КОЛИЧЕСТВО ПРОТИВНИКОВ<select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противников</option><option value="3">3 противников</option><option value="4">4 противников</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option><option value="9">9 противников</option><option value="10">10 противников</option><option value="11">11 противников</option><option value="12">12 противников</option><option value="13">13 противников</option><option value="14">14 противников</option><option value="15">15 противников</option><option value="16">16 противников</option></select></label>
+            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайная фракция для каждого слота</label><div class="party-note">Фракции можно повторять. Сложность и цвет задаются отдельно для каждого ИИ.</div><div id="observer-mode-note" class="party-note hidden">Режим наблюдателя: нет игрока и тумана войны.</div>
             <div id="opponent-factions-list" class="opponent-factions-list"></div>
             <div id="opponent-bot-settings" class="opponent-bot-settings" aria-label="Настройки каждого противника"></div>
             <div class="party-section-title">Генерация карты</div>
@@ -83,6 +83,7 @@
           <div class="start-settings">
             <label>КАЧЕСТВО ГРАФИКИ<select id="graphics-quality"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
             <label class="random-opponents-toggle"><input id="graphics-shadows" type="checkbox" checked> Динамические тени</label>
+            <label>ОГРАНИЧЕНИЕ FPS<select id="fps-limit"><option value="0" selected>Без ограничения</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option><option value="144">144 FPS</option><option value="165">165 FPS</option><option value="240">240 FPS</option></select></label>
             <label>МАСШТАБ ИНТЕРФЕЙСА <span id="ui-scale-value">100%</span><input id="ui-scale" type="range" min="85" max="120" value="100"></label>
             <label>ГРОМКОСТЬ ИНТЕРФЕЙСА <span id="ui-volume-value">70%</span><input id="ui-volume" type="range" min="0" max="100" value="70"></label>
           </div>
@@ -144,15 +145,19 @@
         <div class="player-faction-chip" title="Ваша фракция"><img id="top-faction-flag" src="./assets/flags/england.png" alt=""><i id="top-faction-color-dot" aria-label="Цвет армии"></i><strong id="top-faction-name">Англия</strong></div>
         <span id="fps-counter" class="fps-counter" title="Частота кадров">FPS: --</span>
         <div class="season-chip"><span class="season-dot"></span><img id="weather-icon" class="weather-icon" src="./assets/icons/environment/sun.png" alt="Погода"><span id="season-label">Весна · 1333</span><span class="weather-separator">·</span><span id="weather-label">Ясно</span></div>
-        <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button>
+        <button class="icon-button" id="pause-button" title="Пауза (Пробел)">Ⅱ</button><button class="icon-button" id="game-menu-button" title="Меню и настройки (Esc)">☰</button>
         <label class="time-speed-wrap" title="Скорость игрового времени"><span>ВРЕМЯ</span><select id="speed-button" class="time-speed-select" aria-label="Скорость игрового времени"><option value="0.25">×0,25</option><option value="0.5">×0,5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="8">×8</option><option value="16">×16</option><option value="32">×32</option><option value="64">×64</option><option value="128">×128</option></select></label>
         <button class="icon-button achievement-open-button" id="achievements-button" title="Достижения">🏆 <span id="achievement-count">0/24</span></button>
+        <button class="icon-button army-manager-open-button" id="army-manager-button" title="Управление армией">⚔</button>
+        <button class="icon-button" id="research-button" title="Исследования">📚</button>
+        <button class="icon-button" id="diplomacy-button" title="Дипломатия">🕊</button>
         <button class="icon-button" id="help-button" title="Управление">?</button>
       </div>
     </header>
 
     <main class="game-stage">
       <div id="viewport" aria-label="Игровая карта"></div>
+      <div id="selection-rect" class="selection-rect hidden" aria-hidden="true"></div>
       <div class="map-vignette"></div>
       <div class="location-ribbon"><span class="ribbon-kicker">ЗЕМЛИ КОРОНЫ</span><strong>Долина Серых Холмов</strong><span class="ribbon-line"></span><span class="ribbon-coords" id="world-clock">ДЕНЬ 1 · 06:00</span></div>
       <aside id="observer-panel" class="observer-panel hidden" aria-label="Таблица наблюдения">
@@ -162,6 +167,16 @@
         <div class="observer-footnote">Нажми на фракцию, чтобы следить за её столицей</div>
       </aside>
       <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span></div>
+      <nav id="mobile-control-dock" class="mobile-control-dock" aria-label="Сенсорное управление">
+        <button type="button" data-touch-mode="select" class="active"><b>▣</b><span>Выбор</span></button>
+        <button type="button" data-touch-mode="move"><b>➤</b><span>Двигать</span></button>
+        <button type="button" data-touch-mode="attack"><b>⚔</b><span>Атака</span></button>
+        <button type="button" data-touch-mode="camera"><b>⌖</b><span>Камера</span></button>
+        <button type="button" id="touch-additive"><b>＋</b><span>Добавить</span></button>
+        <button type="button" data-touch-action="stop"><b>Ⅱ</b><span>Стоп</span></button>
+        <button type="button" data-touch-action="build"><b>⌂</b><span>Строить</span></button>
+        <button type="button" data-touch-action="army"><b>☷</b><span>Отряды</span></button>
+      </nav>
       <div class="minimap-frame"><div class="minimap-title">КАРТА МЕСТНОСТИ <span>◈</span></div><canvas id="minimap" width="180" height="140"></canvas></div>
 
       <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
@@ -175,6 +190,7 @@
         <p><kbd>G</kbd> — добыча; <kbd>P</kbd> — ферма; <kbd>Q</kbd> — построение; <kbd>C</kbd> — тактика; <kbd>K</kbd> — центр камеры.</p>
         <p><kbd>🏆</kbd> — открыть достижения; <kbd>Esc</kbd> — закрыть окно достижений.</p>
         <p><kbd>F1</kbd> — центр города; <kbd>F2</kbd> — армия; <kbd>F3</kbd> — крестьяне; <kbd>F4</kbd> — все юниты; <kbd>Ctrl+A</kbd> — боевая армия.</p>
+        <p><kbd>U</kbd> — панель организации армии. Сенсорное управление: Выбор / Двигать / Атака / Камера; свайп в режиме Выбор выделяет рамкой, два пальца — масштаб и сдвиг камеры.</p>
         <p class="muted"><kbd>Ctrl</kbd> + <kbd>1–9</kbd> — сохранить группу; <kbd>Ctrl+Shift</kbd> + цифра — дополнить; <kbd>1–9</kbd> — выбрать группу.</p>
       </section>
     </main>
@@ -190,6 +206,48 @@
     </footer>
     <div class="bottom-status"><span class="status-faction"><img id="player-faction-flag" src="./assets/flags/england.png" alt="Знамя"><i class="status-light"></i><span id="player-faction-label">Ваша фракция</span></span><span id="status-message">Готово</span><span id="opponent-factions-label">Противники</span></div>
   </div>
+
+  <section id="army-manager-overlay" class="army-manager-overlay hidden" aria-hidden="true" aria-labelledby="army-manager-title">
+    <div class="army-manager-card" role="dialog" aria-modal="true">
+      <header class="army-manager-head">
+        <div><div class="eyebrow">ШТАБ И ОРГАНИЗАЦИЯ ВОЙСК</div><h2 id="army-manager-title">Управление армией</h2><p id="army-manager-summary">Выберите бойцов и распределите их по подразделениям.</p></div>
+        <button class="army-manager-close" id="army-manager-close" type="button" aria-label="Закрыть">×</button>
+      </header>
+      <div class="army-manager-content">
+        <section class="army-manager-roster-panel"><div class="army-manager-subhead"><strong>Состав армии</strong><span>Отметьте бойцов</span></div><div id="army-manager-roster" class="army-manager-roster"></div><div class="army-manager-roster-actions"><button type="button" data-action="army-draft-select">Выбрать отмеченных</button><button type="button" data-action="army-draft-create-squad">Создать отделение</button><button type="button" data-action="army-draft-clear">Снять отметки</button></div></section>
+        <section class="army-manager-groups-panel"><div class="army-manager-subhead"><strong>Цепочка командования</strong><span>Отделение → рота → легион</span></div><div id="army-org-host" class="army-org-host"></div></section>
+      </div>
+      <footer class="army-manager-foot"><span>Выбор юнитов: касание или рамка на карте; Shift / «Добавить» — множественный выбор.</span><span>U — открыть / закрыть</span></footer>
+    </div>
+  </section>
+
+
+  <section id="research-overlay" class="game-modal-overlay hidden" aria-hidden="true">
+    <div class="game-modal-card feature-modal-card" role="dialog" aria-modal="true" aria-labelledby="research-title">
+      <button class="game-modal-close" id="research-close" aria-label="Закрыть">×</button><div class="eyebrow">ИНСТИТУТ</div><h2 id="research-title">Исследования</h2>
+      <div class="feature-modal-subtitle" id="research-summary">Постройте институт, чтобы начать исследования.</div>
+      <div id="research-active" class="research-active-list"></div><div id="research-list" class="research-card-grid"></div>
+    </div>
+  </section>
+  <section id="diplomacy-overlay" class="game-modal-overlay hidden" aria-hidden="true">
+    <div class="game-modal-card feature-modal-card" role="dialog" aria-modal="true" aria-labelledby="diplomacy-title">
+      <button class="game-modal-close" id="diplomacy-close" aria-label="Закрыть">×</button><div class="eyebrow">ДОМ МЕЖДУНАРОДНЫХ ОТНОШЕНИЙ</div><h2 id="diplomacy-title">Дипломатия и пленные</h2>
+      <div class="feature-modal-subtitle">Нужны Дом международных отношений или Голубиная почта. Договоры влияют на боевые отношения.</div>
+      <div id="diplomacy-list" class="diplomacy-card-list"></div><h3>Пленные</h3><div id="prisoners-list" class="prisoner-list"></div>
+    </div>
+  </section>
+
+  <section id="pause-overlay" class="game-modal-overlay hidden" aria-hidden="true">
+    <div class="game-modal-card"><button class="game-modal-close" id="pause-close" aria-label="Закрыть">×</button><div class="eyebrow">HEROISM 1333</div><h2>Пауза</h2><div class="game-modal-actions"><button id="pause-resume" class="start-play">Продолжить</button><button id="pause-options" class="start-random">Настройки графики</button><button id="pause-main-menu" class="start-random">В главное меню</button></div></div>
+  </section>
+  <section id="ingame-options-overlay" class="game-modal-overlay hidden" aria-hidden="true">
+    <div class="game-modal-card"><button class="game-modal-close" id="ingame-options-close" aria-label="Закрыть">×</button><div class="eyebrow">ПАРАМЕТРЫ КЛИЕНТА</div><h2>Настройки графики</h2>
+      <label>Качество графики<select id="ingame-graphics-quality"><option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option></select></label>
+      <label class="random-opponents-toggle"><input id="ingame-graphics-shadows" type="checkbox" checked> Динамические тени</label>
+      <label>Ограничение FPS<select id="ingame-fps-limit"><option value="0">Без ограничения</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option><option value="144">144 FPS</option><option value="165">165 FPS</option><option value="240">240 FPS</option></select></label>
+      <div class="game-modal-actions"><button id="ingame-options-apply" class="start-play">Применить</button><button id="ingame-options-back" class="start-random">Назад</button></div>
+    </div>
+  </section>
   <section class="achievement-overlay hidden" id="achievement-overlay" aria-hidden="true">
         <div class="achievement-modal" role="dialog" aria-modal="true" aria-labelledby="achievement-heading">
           <header class="achievement-modal-head"><div><div class="eyebrow">ЛЕТОПИСЬ ВАШЕГО ПРАВЛЕНИЯ</div><h2 id="achievement-heading">Достижения</h2><p id="achievement-summary">0 из 24 · 0 очков</p></div><button class="close-button" id="close-achievements" aria-label="Закрыть">×</button></header>

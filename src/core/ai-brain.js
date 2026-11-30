@@ -1,0 +1,193 @@
+import { BUILDINGS, UNITS } from '../data/catalog.js';
+import { canAffordStock } from './ai-balance.js';
+import { getFactionAdjustedCost } from './economy-systems.js';
+
+/** Small behavioural archetypes keep computer factions from following one script. */
+export const AI_PERSONALITIES = {
+  balanced:    { label: 'Сбалансированная', aggression: 1.00, economy: 1.00, reserve: .24, attackTempo: 1.00, workerBias: 1.00 },
+  aggressor:   { label: 'Завоеватель',      aggression: 1.28, economy: .88, reserve: .15, attackTempo: .78, workerBias: .92 },
+  defender:    { label: 'Защитник',         aggression: .76, economy: 1.04, reserve: .42, attackTempo: 1.22, workerBias: 1.02 },
+  economist:   { label: 'Экономист',        aggression: .90, economy: 1.22, reserve: .28, attackTempo: 1.28, workerBias: 1.20 },
+  opportunist: { label: 'Тактик',           aggression: 1.08, economy: 1.00, reserve: .22, attackTempo: .92, workerBias: 1.00 }
+};
+
+const PERSONALITY_ROTATION = ['balanced', 'aggressor', 'defender', 'economist', 'opportunist'];
+export function getAIPersonality(key, index = 0) {
+  const id = key && AI_PERSONALITIES[key] ? key : PERSONALITY_ROTATION[((index % PERSONALITY_ROTATION.length) + PERSONALITY_ROTATION.length) % PERSONALITY_ROTATION.length];
+  return { id, ...AI_PERSONALITIES[id] };
+}
+
+export function countArmyComposition(units = []) {
+  const counts = Object.create(null);
+  let total = 0;
+  for (const unit of units) {
+    if (!unit?.alive || unit.type === 'worker') continue;
+    counts[unit.type] = (counts[unit.type] || 0) + 1;
+    total++;
+  }
+  return { counts, total, share: type => total ? (counts[type] || 0) / total : 0 };
+}
+
+const TRAINING_OPTIONS = [
+  { type: 'swordsman', group: 'melee', share: .22, producer: 'barracks' },
+  { type: 'spearman', group: 'antiCavalry', share: .18, producer: 'barracks' },
+  { type: 'shieldbearer', group: 'tank', share: .10, producer: 'barracks' },
+  { type: 'militia', group: 'cheap', share: .08, producer: 'barracks' },
+  { type: 'heavyInfantry', group: 'heavy', share: .08, producer: 'barracks', requiresSmithy: true },
+  { type: 'archer', group: 'ranged', share: .16, producer: 'archery', requiresArchery: true },
+  { type: 'crossbowman', group: 'ranged', share: .10, producer: 'archery', requiresArchery: true },
+  { type: 'lightCavalry', group: 'cavalry', share: .05, producer: 'stable', requiresStable: true },
+  { type: 'horseArcher', group: 'mobileRanged', share: .03, producer: 'stable', requiresStable: true },
+  { type: 'musician', group: 'support', share: .025, producer: 'temple', requiresTemple: true },
+  { type: 'medic', group: 'support', share: .025, producer: 'infirmary', requiresInfirmary: true },
+  { type: 'catapult', group: 'siege', share: .035, producer: 'workshop', requiresWorkshop: true }
+];
+
+/**
+ * Selects the next affordable unit using army deficits and visible enemy counters.
+ * Queue pressure is included so the AI doesn't fill every production queue with one type.
+ */
+export function chooseRecruitment({ ownUnits = [], enemyUnits = [], queuedTypes = [], stock = {}, available = {}, factionKey = '' } = {}) {
+  const own = countArmyComposition(ownUnits);
+  const enemy = countArmyComposition(enemyUnits);
+  if (!own.total && !queuedTypes.length) return TRAINING_OPTIONS.find(option => option.type === 'militia')?.type || 'militia';
+
+  const enemyCavalry = enemy.share('lightCavalry') + enemy.share('heavyCavalry') + enemy.share('horseArcher');
+  const enemyRanged = enemy.share('archer') + enemy.share('crossbowman') + enemy.share('horseArcher');
+  const enemyHeavy = enemy.share('heavyInfantry') + enemy.share('shieldbearer');
+  const targetShare = option => {
+    let value = option.share;
+    if (option.group === 'antiCavalry') value += enemyCavalry * .26;
+    if (option.group === 'cavalry' || option.group === 'mobileRanged') value += enemyRanged * .18;
+    if (option.group === 'ranged') value += enemyHeavy * .16;
+    if (option.group === 'tank' && enemyRanged > .28) value += .05;
+    if (option.group === 'siege' && enemyHeavy > .3) value += .05;
+    return value;
+  };
+  const queuedCounts = Object.create(null);
+  for (const type of queuedTypes) queuedCounts[type] = (queuedCounts[type] || 0) + 1;
+
+  const candidates = TRAINING_OPTIONS.filter(option => {
+    if (option.requiresArchery && !available.archery) return false;
+    if (option.requiresStable && !available.stable) return false;
+    if (option.requiresSmithy && !available.smithy) return false;
+    if (option.requiresTemple && !available.temple) return false;
+    if (option.requiresInfirmary && !available.infirmary) return false;
+    if (option.requiresWorkshop && !available.workshop) return false;
+    return !!stock && !!UNITS[option.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, UNITS[option.type].cost || {}, 'unit', option.type));
+  }).map(option => {
+    const current = own.share(option.type) + ((queuedCounts[option.type] || 0) / Math.max(1, own.total + queuedTypes.length));
+    const deficit = targetShare(option) - current;
+    const queuePenalty = (queuedCounts[option.type] || 0) * .11;
+    return { ...option, score: deficit - queuePenalty };
+  }).sort((a, b) => b.score - a.score);
+  return candidates[0]?.type || null;
+}
+
+
+/** Tactical focus: units value counters, fragile support and officers over harmless nearby targets. */
+export function scoreCombatTarget(attacker, target, distance, isBuilding = false) {
+  const attackerRole = UNITS[attacker?.type]?.role || 'melee';
+  const targetRole = UNITS[target?.type]?.role || (isBuilding ? 'building' : 'melee');
+  let score = distance + (isBuilding ? 9 : 0);
+  if (target?.isOfficer) score -= 3.4;
+  if (targetRole === 'ranged') score -= attackerRole === 'cavalry' ? 4.6 : attackerRole === 'melee' ? 2.4 : 1.2;
+  if (targetRole === 'civilian') score += attackerRole === 'cavalry' ? -1.5 : 1.8;
+  if (attackerRole === 'melee' && targetRole === 'cavalry' && attacker?.type === 'spearman') score -= 4.8;
+  if (attackerRole === 'cavalry' && target?.type === 'spearman') score += 3.8;
+  if (targetRole === 'defense' && attackerRole === 'ranged') score += 1.2;
+  const healthRatio = target?.maxHp > 0 ? Math.max(0, Math.min(1, target.hp / target.maxHp)) : 1;
+  score -= (1 - healthRatio) * 2.6;
+  return score;
+}
+
+/** Score rival capitals: prefer close, lightly defended towns, but avoid endless dogpiling. */
+export function scoreStrategicTown(origin, town, buildings = [], units = [], factionId = '', personality = 'balanced') {
+  if (!origin || !town || town.type !== 'town' || town.hp <= 0 || town.factionId === factionId) return Infinity;
+  const traits = typeof personality === 'string' ? getAIPersonality(personality) : personality;
+  const distance = Math.hypot(town.x - origin.x, town.z - origin.z);
+  const defenses = buildings.filter(b => b.hp > 0 && b.factionId === town.factionId && ['tower', 'castle', 'wall', 'gate'].includes(b.type)
+    && Math.hypot(b.x - town.x, b.z - town.z) < 100).reduce((sum, b) => sum + (b.type === 'castle' ? 3.5 : b.type === 'tower' ? 2.2 : .5), 0);
+  const garrison = units.filter(u => u.alive && u.factionId === town.factionId && u.type !== 'worker'
+    && Math.hypot(u.x - town.x, u.z - town.z) < 80).length;
+  const attackers = units.filter(u => u.alive && u.type !== 'worker'
+    && u.factionId !== factionId && u.factionId !== town.factionId
+    && Math.hypot(u.x - town.x, u.z - town.z) < 90).length;
+  const alreadyUnderAttack = attackers > 2 ? Math.min(24, attackers * 2.6) : 0;
+  const defensePenalty = defenses * (traits.id === 'aggressor' ? .9 : 1.35) + garrison * .82;
+  const healthRatio = Math.max(0, Math.min(1, town.hp / Math.max(1, town.maxHp || town.hp)));
+  const healthBonus = (1 - healthRatio) * 42;
+  return distance * (traits.id === 'aggressor' ? .56 : .62) + defensePenalty - alreadyUnderAttack - healthBonus;
+}
+
+export function chooseStrategicTown(origin, factionId, towns = [], buildings = [], units = [], personality = 'balanced') {
+  return towns.map(town => ({ town, score: scoreStrategicTown(origin, town, buildings, units, factionId, personality) }))
+    .filter(entry => Number.isFinite(entry.score)).sort((a, b) => a.score - b.score)[0]?.town || null;
+}
+
+/** Desired worker distribution changes with shortages and available farm capacity. */
+export function getWorkerTargets(stock = {}, workers = 0, farms = 0) {
+  const base = { wood: .25, stone: .16, gold: .10, iron: .08, coal: .05, food: .18, farm: .18 };
+  if ((stock.food || 0) < 100) { base.food += .12; base.farm += .14; base.wood -= .10; base.gold -= .06; }
+  if ((stock.wood || 0) < 100) { base.wood += .13; base.food -= .06; base.gold -= .04; }
+  if ((stock.stone || 0) < 75) { base.stone += .13; base.food -= .05; base.wood -= .04; }
+  if ((stock.gold || 0) < 35) { base.gold += .10; base.wood -= .03; base.farm -= .03; }
+  if ((stock.iron || 0) < 35) { base.iron += .12; base.food -= .04; base.wood -= .03; }
+  if ((stock.coal || 0) < 24) { base.coal += .08; base.food -= .03; base.wood -= .02; }
+  if (!farms) { base.farm = 0; base.food += .08; }
+  const sum = Object.values(base).reduce((a, b) => a + Math.max(0, b), 0) || 1;
+  return Object.fromEntries(Object.entries(base).map(([key, value]) => [key, Math.max(0, value) / sum * Math.max(0, workers)]));
+}
+
+/** Building priority used by each bot; it adapts to supply, population, and army size. */
+export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stock = {}, queued = 0, inProgressTypes = [], personality = 'balanced', waterAccess = false, medicineNeed = false, factionKey = '' } = {}) {
+  const traits = typeof personality === 'string' ? getAIPersonality(personality) : personality;
+  const count = type => buildings.filter(b => b.type === type).length;
+  const completed = type => buildings.some(b => b.type === type && b.complete);
+  const candidates = [];
+  const add = (type, score) => candidates.push({ type, score });
+  const houses = count('house'), farms = count('farm'), barracks = count('barracks');
+  if (houses < Math.ceil(workers / 5) && houses < 24) add('house', 72 + (workers - houses * 5) * 1.5);
+  if (farms < Math.ceil(workers / 6) && farms < 18) add('farm', (stock.food < 180 ? 98 : 68) + (workers - farms * 6) * .6);
+  if (waterAccess && !completed('fishingHut') && (stock.fish || 0) < 42 && stock.food < 260) add('fishingHut', 72);
+  if (waterAccess && !completed('saltworks') && (stock.salt || 0) < 18 && buildings.length > 8) add('saltworks', 35);
+  if (medicineNeed && !completed('herbGarden') && (stock.herbs || 0) < 24) add('herbGarden', 68);
+  if (!completed('sawmill')) add('sawmill', stock.wood < 130 ? 94 : 72);
+  if (!completed('quarry')) add('quarry', stock.stone < 100 ? 91 : 67);
+  if (!completed('mine')) add('mine', stock.gold < 65 ? 80 : 55);
+  if (!completed('storehouse')) add('storehouse', 58);
+  if (!completed('smithy')) add('smithy', 62);
+  if (!completed('archery')) add('archery', 64);
+  if (!completed('institute')) add('institute', 48 + (combat > 18 ? 8 : 0));
+  if (!completed('mill') && farms >= 2) add('mill', 65);
+  if (!completed('market') && buildings.length > 10) add('market', 43);
+  if (!completed('livestock') && farms >= 2) add('livestock', 52);
+  if (completed('livestock') && !completed('slaughterhouse') && buildings.length > 9) add('slaughterhouse', 45);
+  if (barracks < Math.min(4, 1 + Math.floor(combat / 26))) add('barracks', 55 + (combat > 22 ? 12 : 0));
+  if (!completed('stable') && combat > 14) add('stable', 40);
+  if (!completed('officerAcademy') && combat > 18) add('officerAcademy', 42);
+  if (!completed('temple') && combat > 24) add('temple', 34);
+  if (!completed('infirmary') && combat > 18) add('infirmary', 37);
+  const towers = count('tower'), town = buildings.find(b => b.type === 'town');
+  if (towers < 2 + Math.floor(combat / 24)) add('tower', 40 + (traits.id === 'defender' ? 16 : 0));
+  if (!completed('castle') && stock.stone > 220 && stock.gold > 90 && combat > 30) add('castle', 47);
+  if (!completed('workshop') && combat > 25) add('workshop', 36);
+  // Avoid spamming buildings while the site already has active construction.
+  const pending = new Set(inProgressTypes);
+  const viable = candidates.filter(item => !pending.has(item.type) && BUILDINGS[item.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, BUILDINGS[item.type].cost, 'building')));
+  viable.forEach(item => { item.score -= queued * 24; });
+  viable.sort((a, b) => b.score - a.score);
+  return viable[0]?.type || (town && !completed('camp') && !pending.has('camp') && canAffordStock(stock, BUILDINGS.camp.cost) ? 'camp' : null);
+}
+
+export function shouldLaunchAttack({ combat = 0, reserve = 0, waveTimer = 0, targetAvailable = false, trainingMode = false, personality = 'balanced', minForce = 6 } = {}) {
+  if (trainingMode || !targetAvailable) return false;
+  const traits = typeof personality === 'string' ? getAIPersonality(personality) : personality;
+  const required = Math.max(minForce + Math.max(0, reserve), Math.ceil(minForce / Math.max(.08, 1 - traits.reserve)));
+  return combat >= required && waveTimer <= 0;
+}
+
+/** Recovery hint for AI units that repeatedly fail to make progress toward an order. */
+export function isMovementOrder(type) {
+  return ['move', 'attackMove', 'patrol'].includes(type);
+}

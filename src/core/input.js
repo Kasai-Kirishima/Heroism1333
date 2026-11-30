@@ -6,15 +6,19 @@ export class InputController {
     this.raycaster = new THREE.Raycaster(); this.pointer = new THREE.Vector2(); this.keys = new Set();
     this.dragging = false; this.rightDragging = false; this.rightMoved = false;
     this.lastPointer = { x: 0, y: 0 }; this.dragStart = null;
+    this.touchMode = 'select'; this.touchAdditive = false; this.activeTouches = new Map(); this.touchGesture = null;
+    this.selectionRect = document.getElementById('selection-rect');
     this.bind();
   }
 
   bind() {
     const el = this.renderer.domElement;
+    el.style.touchAction = 'none';
     el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('pointerdown', e => this.onDown(e));
-    window.addEventListener('pointerup', e => this.onUp(e));
-    window.addEventListener('pointermove', e => this.onMove(e));
+    el.addEventListener('pointerdown', e => e.pointerType === 'touch' ? this.onTouchDown(e) : this.onDown(e));
+    window.addEventListener('pointerup', e => e.pointerType === 'touch' ? this.onTouchUp(e) : this.onUp(e));
+    window.addEventListener('pointercancel', e => e.pointerType === 'touch' ? this.onTouchCancel(e) : this.onUp(e));
+    window.addEventListener('pointermove', e => e.pointerType === 'touch' ? this.onTouchMove(e) : this.onMove(e));
     el.addEventListener('wheel', e => { e.preventDefault(); this.game.zoomCamera(e.deltaY); }, { passive: false });
     window.addEventListener('keydown', e => {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
@@ -43,6 +47,7 @@ export class InputController {
       if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.game.cycleSpeed(-1);
       if (e.code === 'Equal' || e.code === 'NumpadAdd') this.game.cycleSpeed(1);
       if (e.code === 'KeyK') this.game.focusSelection();
+      if (e.code === 'KeyU') this.game.toggleArmyPanel?.();
       if (e.code === 'F1') { e.preventDefault(); this.game.selectTown(); }
       if (e.code === 'F2') { e.preventDefault(); this.game.selectArmy(); }
       if (e.code === 'F3') { e.preventDefault(); this.game.selectWorkers(); }
@@ -50,7 +55,18 @@ export class InputController {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); this.game.select(this.game.world.units.filter(u=>u.faction==='player'&&u.type!=='worker')); }
       if ((e.ctrlKey || e.metaKey) && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); this.game.saveControlGroup(Number(e.code.slice(-1)), e.shiftKey); }
       else if (!e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) { this.game.selectControlGroup(Number(e.code.slice(-1))); }
-      if (e.code === 'Escape') { if (this.game.ghost) this.game.cancelBuild(); else if (this.game.pendingOrder) { this.game.pendingOrder = null; this.game.hud.setStatus('Приказ отменён.'); } else this.game.select([]); }
+      if (e.code === 'Escape') {
+        const armyManager=document.getElementById('army-manager-overlay');
+        if(armyManager&&!armyManager.classList.contains('hidden')){this.game.toggleArmyPanel(false);e.preventDefault();return;}
+        const options=document.getElementById('ingame-options-overlay');
+        const pause=document.getElementById('pause-overlay');
+        if(options&&!options.classList.contains('hidden')){options.classList.add('hidden');pause?.classList.remove('hidden');e.preventDefault();return;}
+        if(pause&&!pause.classList.contains('hidden')){if(this.game.paused)this.game.togglePause();else pause.classList.add('hidden');e.preventDefault();return;}
+        if (this.game.ghost) this.game.cancelBuild();
+        else if (this.game.pendingOrder) { this.game.pendingOrder = null; this.game.hud.setStatus('Приказ отменён.'); }
+        else this.game.openPauseMenu();
+        e.preventDefault();
+      }
     });
     window.addEventListener('keyup', e => this.keys.delete(e.code));
   }
@@ -66,7 +82,9 @@ export class InputController {
     this.updatePointer(e); this.lastPointer = { x: e.clientX, y: e.clientY };
     if (e.button === 2) { this.rightDragging = true; this.rightMoved = false; return; }
     if (e.button === 0) {
-      this.dragging = true; this.dragStart = { x: e.clientX, y: e.clientY };
+      this.dragging = this.game.ghost && ['road','wall','gate'].includes(this.game.ghostType) ? 'line' : true;
+      this.linePlacedDuringDrag = false;
+      this.dragStart = { x: e.clientX, y: e.clientY };
     }
   }
 
@@ -79,8 +97,16 @@ export class InputController {
       this.game.rotateCamera(-dx * .006, dy * .0045);
       this.lastPointer = { x: e.clientX, y: e.clientY };
     }
-    if (this.dragging && this.dragStart && Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y) > 7) this.dragging = 'box';
-    if (this.game.ghost) this.game.updateGhostPointer(this.pointer);
+    if (this.dragging && this.dragging !== 'line' && this.dragStart && Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y) > 7 && !this.game.ghost) this.dragging = 'box';
+    if (this.dragging === 'box') this.updateSelectionRect(this.dragStart, { x: e.clientX, y: e.clientY });
+    if (this.game.ghost) {
+      this.game.updateGhostPointer(this.pointer);
+      if (this.dragging === 'line' && this.game.lastLinePlacement) {
+        const p=this.game.ghost.position,last=this.game.lastLinePlacement;
+        const spacing=this.game.ghostType==='wall'?3.0:2.8;
+        if(Math.hypot(p.x-last.x,p.z-last.z)>=spacing){this.game.placeGhost(true);this.linePlacedDuringDrag=true;}
+      }
+    }
   }
 
   onUp(e) {
@@ -91,9 +117,144 @@ export class InputController {
       return;
     }
     if (e.button !== 0 || !this.dragging) return;
-    if (this.dragging === 'box') this.selectBox(this.dragStart, { x: e.clientX, y: e.clientY }, e.shiftKey || this.game.shiftHeld);
+    if (this.dragging === 'line') {
+      if (!this.linePlacedDuringDrag) this.game.placeGhost(true);
+      this.linePlacedDuringDrag = false;
+    } else if (this.dragging === 'box') this.selectBox(this.dragStart, { x: e.clientX, y: e.clientY }, e.shiftKey || this.game.shiftHeld);
     else this.leftClick(e.shiftKey || this.game.shiftHeld);
+    this.hideSelectionRect();
     this.dragging = false; this.dragStart = null;
+  }
+
+  setTouchMode(mode) {
+    if (!['select', 'move', 'attack', 'camera'].includes(mode)) return;
+    this.touchMode = mode;
+    document.querySelectorAll('[data-touch-mode]').forEach(button => button.classList.toggle('active', button.dataset.touchMode === mode));
+    const labels = { select: 'Выбор', move: 'Перемещение', attack: 'Атака', camera: 'Камера' };
+    this.game.hud?.setStatus(`Сенсорный режим: ${labels[mode]}.`);
+  }
+
+  setTouchAdditive(value = !this.touchAdditive) {
+    this.touchAdditive = Boolean(value);
+    document.getElementById('touch-additive')?.classList.toggle('active', this.touchAdditive);
+    return this.touchAdditive;
+  }
+
+  updateSelectionRect(a, b) {
+    if (!this.selectionRect || !a || !b) return;
+    const stage = document.querySelector('.game-stage')?.getBoundingClientRect();
+    if (!stage) return;
+    const left = Math.min(a.x, b.x) - stage.left, top = Math.min(a.y, b.y) - stage.top;
+    this.selectionRect.style.left = `${left}px`; this.selectionRect.style.top = `${top}px`;
+    this.selectionRect.style.width = `${Math.abs(b.x - a.x)}px`; this.selectionRect.style.height = `${Math.abs(b.y - a.y)}px`;
+    this.selectionRect.classList.remove('hidden');
+  }
+
+  hideSelectionRect() { this.selectionRect?.classList.add('hidden'); }
+
+  onTouchDown(e) {
+    if (e.cancelable) e.preventDefault();
+    this.updatePointer(e);
+    this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY });
+    if (this.activeTouches.size >= 2) {
+      const points = [...this.activeTouches.values()];
+      const midpoint = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+      this.touchGesture = { kind: 'pinch', distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y), midpoint };
+      this.dragging = false; this.dragStart = null; this.hideSelectionRect();
+      return;
+    }
+    this.touchGesture = { kind: 'single', id: e.pointerId, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, mode: this.touchMode };
+    this.dragStart = { x: e.clientX, y: e.clientY };
+    if (this.game.ghost && ['road', 'wall', 'gate'].includes(this.game.ghostType)) {
+      this.dragging = 'line'; this.linePlacedDuringDrag = false;
+    } else this.dragging = this.touchMode === 'select' ? false : 'touch-command';
+  }
+
+  onTouchMove(e) {
+    if (!this.activeTouches.has(e.pointerId)) return;
+    if (e.cancelable) e.preventDefault();
+    const point = this.activeTouches.get(e.pointerId);
+    point.lastX = point.x; point.lastY = point.y; point.x = e.clientX; point.y = e.clientY;
+    this.updatePointer(e);
+    if (this.activeTouches.size >= 2) {
+      const points = [...this.activeTouches.values()].slice(0, 2);
+      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      const midpoint = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+      if (this.touchGesture?.kind === 'pinch') {
+        const delta = this.touchGesture.distance - distance;
+        if (Math.abs(delta) > .5) this.game.zoomCamera(delta * 5.5);
+        const dx = midpoint.x - this.touchGesture.midpoint.x, dy = midpoint.y - this.touchGesture.midpoint.y;
+        const rect = this.viewport.getBoundingClientRect();
+        this.game.panCamera(-dx / rect.width * 95, dy / rect.height * 95, .016);
+      }
+      this.touchGesture = { kind: 'pinch', distance, midpoint };
+      return;
+    }
+    const gesture = this.touchGesture;
+    if (!gesture || gesture.kind !== 'single') return;
+    const dx = e.clientX - gesture.startX, dy = e.clientY - gesture.startY;
+    if (Math.hypot(dx, dy) > 12) gesture.moved = true;
+    if (gesture.mode === 'camera') {
+      const rect = this.viewport.getBoundingClientRect();
+      this.game.panCamera(-(e.clientX - gesture.lastX) / rect.width * 95, (e.clientY - gesture.lastY) / rect.height * 95, .016);
+    } else if (gesture.mode === 'select' && gesture.moved && !this.game.ghost) {
+      this.dragging = 'box'; this.updateSelectionRect(this.dragStart, { x: e.clientX, y: e.clientY });
+    } else if (this.dragging === 'line' && this.game.ghost) {
+      this.game.updateGhostPointer(this.pointer);
+      const p = this.game.ghost.position, last = this.game.lastLinePlacement;
+      const spacing = this.game.ghostType === 'wall' ? 3 : 2.8;
+      if (last && Math.hypot(p.x - last.x, p.z - last.z) >= spacing) { this.game.placeGhost(true); this.linePlacedDuringDrag = true; }
+    }
+    gesture.lastX = e.clientX; gesture.lastY = e.clientY;
+  }
+
+  onTouchUp(e) {
+    if (!this.activeTouches.has(e.pointerId)) return;
+    if (e.cancelable) e.preventDefault();
+    const gesture = this.touchGesture;
+    this.activeTouches.delete(e.pointerId);
+    if (this.activeTouches.size) {
+      const points = [...this.activeTouches.values()];
+      if (points.length === 1) { points[0].lastX = points[0].x; points[0].lastY = points[0].y; this.touchGesture = { kind: 'pinch', distance: 0, midpoint: { x: points[0].x, y: points[0].y } }; }
+      return;
+    }
+    if (!gesture || gesture.kind === 'pinch') { this.dragging = false; this.dragStart = null; this.hideSelectionRect(); this.touchGesture = null; return; }
+    this.updatePointer(e);
+    if (this.dragging === 'line') {
+      if (!this.linePlacedDuringDrag) this.game.placeGhost(true);
+      this.linePlacedDuringDrag = false;
+    } else if (this.dragging === 'box') {
+      this.selectBox(this.dragStart, { x: e.clientX, y: e.clientY }, this.touchAdditive);
+    } else if (!gesture.moved) this.handleTouchTap(gesture.mode);
+    this.hideSelectionRect(); this.dragging = false; this.dragStart = null; this.touchGesture = null;
+  }
+
+  onTouchCancel(e) {
+    this.activeTouches.delete(e.pointerId); this.dragging = false; this.dragStart = null; this.touchGesture = null; this.hideSelectionRect();
+  }
+
+  handleTouchTap(mode = 'select') {
+    if (this.game.ghost) { this.game.placeGhost(); return; }
+    const hit = this.cast();
+    const selectedUnits = this.game.selection.filter(entity => this.game.world.units.includes(entity) && entity.faction === 'player');
+    if (mode === 'camera') return;
+    if (mode === 'select') {
+      if (hit?.entity) {
+        const isResource = this.game.world.resources.includes(hit.entity);
+        const hasWorkers = selectedUnits.some(unit => unit.type === 'worker');
+        const actionableBuilding = this.game.world.buildings.includes(hit.entity) && hit.entity.faction === 'player' && (!hit.entity.complete || ['farm', 'livestock'].includes(hit.entity.type));
+        if ((isResource || actionableBuilding) && hasWorkers) { this.rightClick(); return; }
+        this.leftClick(this.touchAdditive);
+      } else if (hit?.ground && selectedUnits.length) {
+        // On touch devices, the second tap on open ground is the natural move command.
+        this.game.pendingOrder = 'move'; this.rightClick();
+      } else this.game.select([]);
+      return;
+    }
+    if (mode === 'move') this.game.pendingOrder = 'move';
+    else if (mode === 'attack') this.game.pendingOrder = 'attackMove';
+    this.rightClick();
+    this.setTouchMode('select');
   }
 
   cast() {
@@ -168,6 +329,12 @@ export class InputController {
     const point = this.game.terrain.nearestWalkable(hit.point.x, hit.point.z);
     const orderType = this.game.pendingOrder || 'move';
     this.game.pendingOrder = null;
+    if(orderType==='flatten'){
+      const workers=selected.filter(unit=>unit.type==='worker');
+      if(workers.length)this.game.assignFlattenTask(point.x,point.z,workers);
+      else this.game.hud.toast('Для разравнивания выберите крестьян.');
+      return;
+    }
     selected.forEach((unit, index) => {
       const offset=this.game.getFormationOffset(index,selected.length);
       const yaw=this.game.cameraYaw,rx=offset.x*Math.cos(yaw)-offset.z*Math.sin(yaw),rz=offset.x*Math.sin(yaw)+offset.z*Math.cos(yaw);

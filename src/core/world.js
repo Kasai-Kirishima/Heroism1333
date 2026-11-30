@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { BUILDINGS, UNITS, FACTIONS } from '../data/catalog.js';
 import { getAIDifficulty, makeAIStartingStock } from './ai-balance.js';
+import { getAIPersonality } from './ai-brain.js';
 import { makeTree, makeRock, makeGoldOre, makeBerryBush, makeBuilding, makeUnit, makeAnimal, addHealthBar } from './models.js';
+import { generateUnitName } from '../data/unit-names.js';
+import { getFactionMechanic } from './economy-systems.js';
+import { createFarmCycle } from './farm-systems.js';
 
 function seededRandom(seed) {
   let a = seed >>> 0;
@@ -23,37 +27,42 @@ export class World {
     this.observerMode = config.observerMode === true;
     this.playerFaction = this.observerMode ? null : (config.playerFaction || 'england');
     this.enemyFaction = config.enemyFaction || 'france';
-    this.opponentFactions = (Array.isArray(config.opponentFactions) && config.opponentFactions.length ? config.opponentFactions : [this.enemyFaction]).filter((key, i, list) => FACTIONS[key] && (this.observerMode || key !== this.playerFaction) && list.indexOf(key) === i).slice(0, this.observerMode ? 10 : 8);
-    if (!this.opponentFactions.length) this.opponentFactions = [this.enemyFaction];
-    this.playerColor = colorFromHex(config.playerColor, FACTIONS[this.playerFaction]?.color ?? 0x4b7187);
-    this.opponentSettings = this.opponentFactions.map((factionId, index) => {
-      const supplied = (config.opponentSettings || []).find(entry => entry?.factionId === factionId) || {};
-      return { factionId, difficulty: supplied.difficulty || 'normal', color: colorFromHex(supplied.color, FACTIONS[factionId]?.color ?? 0x9b5548) };
-    });
+    const requestedOpponents = (Array.isArray(config.opponentFactions) && config.opponentFactions.length ? config.opponentFactions : [this.enemyFaction]).slice(0, 16);
+    // Every AI gets a unique match identity even when two opponents use the same historical faction.
+    this.opponentSettings = requestedOpponents.map((rawId, index) => {
+      const supplied = (config.opponentSettings || [])[index] || (config.opponentSettings || []).find(entry => entry?.factionId === rawId) || {};
+      const factionKey = supplied.factionKey || String(rawId).split('::').at(-1);
+      const factionId = `bot-${index + 1}::${factionKey}`;
+      return { factionId, factionKey, difficulty: supplied.difficulty || 'normal', personality: supplied.personality || null, color: colorFromHex(supplied.color, FACTIONS[factionKey]?.color ?? 0x9b5548) };
+    }).filter(entry => FACTIONS[entry.factionKey]);
+    this.opponentFactions = this.opponentSettings.map(entry => entry.factionId);
+    if (!this.opponentFactions.length) {
+      const factionKey = this.enemyFaction;
+      this.opponentSettings = [{ factionId: `bot-1::${factionKey}`, factionKey, difficulty: 'normal', color: FACTIONS[factionKey]?.color ?? 0x9b5548 }];
+      this.opponentFactions = this.opponentSettings.map(entry => entry.factionId);
+    }
     this.opponentByFaction = new Map(this.opponentSettings.map(entry => [entry.factionId, entry]));
-    this.enemyColor = this.opponentSettings[0]?.color ?? (FACTIONS[this.enemyFaction]?.color ?? 0x9b5548);
+    this.enemyFaction = this.opponentFactions[0];
+    this.enemyColor = this.opponentSettings[0]?.color ?? 0x9b5548;
+    this.playerColor = colorFromHex(config.playerColor, FACTIONS[this.playerFaction]?.color ?? 0x4b7187);
     this.playerStart = this.observerMode
       ? terrain.nearestWalkable(0, 0)
       : terrain.nearestWalkable(-this.mapSize * .32, 0);
     if (this.observerMode) {
-      // A full ring distributes ten AI capitals around the map instead of
-      // squeezing all opponents into the same side of the battlefield.
       const radius = this.mapSize * .355;
       const placed = [];
       this.opponentStarts = this.opponentFactions.map((factionId, i) => {
         const angle = -Math.PI / 2 + (Math.PI * 2 * i) / this.opponentFactions.length;
         const desired = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
         let nominal = terrain.nearestWalkable(desired.x, desired.z);
-        const minimumGap = this.mapSize * .14;
+        const minimumGap = this.mapSize * .11;
         const hasRoom = point => placed.every(other => Math.hypot(point.x - other.x, point.z - other.z) >= minimumGap);
         if (!hasRoom(nominal)) {
           let found = null;
-          for (let ring = 12; ring <= 132 && !found; ring += 12) {
-            for (let sample = 0; sample < 24; sample++) {
-              const a = sample / 24 * Math.PI * 2;
-              const candidate = terrain.nearestWalkable(desired.x + Math.cos(a) * ring, desired.z + Math.sin(a) * ring);
-              if (hasRoom(candidate)) { found = candidate; break; }
-            }
+          for (let ring = 12; ring <= 220 && !found; ring += 12) for (let sample = 0; sample < 36; sample++) {
+            const a = sample / 36 * Math.PI * 2;
+            const candidate = terrain.nearestWalkable(desired.x + Math.cos(a) * ring, desired.z + Math.sin(a) * ring);
+            if (hasRoom(candidate)) { found = candidate; break; }
           }
           if (found) nominal = found;
         }
@@ -61,15 +70,27 @@ export class World {
         return { factionId, ...nominal };
       });
     } else {
-      const spread = Math.min(.95, (this.opponentFactions.length - 1) * .16);
+      const count = this.opponentFactions.length;
+      const radius = this.mapSize * (count > 4 ? .37 : .32);
+      const placed = [];
       this.opponentStarts = this.opponentFactions.map((factionId, i) => {
-        const angle = this.opponentFactions.length === 1 ? 0 : -spread + spread * 2 * i / (this.opponentFactions.length - 1);
-        const nominal = terrain.nearestWalkable(Math.cos(angle) * this.mapSize * .32, Math.sin(angle) * this.mapSize * .32);
+        const angle = count === 1 ? 0 : -Math.PI / 2 + (Math.PI * 2 * i) / count;
+        const desired = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+        let nominal = terrain.nearestWalkable(desired.x, desired.z);
+        const minGap = this.mapSize * .105;
+        if (placed.some(other => Math.hypot(nominal.x - other.x, nominal.z - other.z) < minGap)) {
+          for (let r = 12; r <= 180; r += 12) {
+            const candidate = terrain.nearestWalkable(desired.x + Math.cos(angle + .7) * r, desired.z + Math.sin(angle + .7) * r);
+            if (placed.every(other => Math.hypot(candidate.x - other.x, candidate.z - other.z) >= minGap)) { nominal = candidate; break; }
+          }
+        }
+        placed.push(nominal);
         return { factionId, ...nominal };
       });
     }
     this.enemyStart = this.opponentStarts[0];
     this.startByFaction = new Map(this.opponentStarts.map(start => [start.factionId, start]));
+    // Core collections are initialized before any map props or settlements are created.
     this.units = [];
     this.buildings = [];
     this.resources = [];
@@ -78,18 +99,33 @@ export class World {
     this.effects = [];
     this.animals = [];
     this.nextId = 1;
-    this.aiByFaction = new Map(this.opponentSettings.map(setting => [setting.factionId, {
-      factionId: setting.factionId,
-      difficulty: setting.difficulty,
-      profile: getAIDifficulty(setting.difficulty),
-      stock: makeAIStartingStock(),
-      waveTimer: Math.max(140, getAIDifficulty(setting.difficulty).waveSeconds * 1.1),
-      waveNumber: 0,
-      lastOrder: 0,
-      nextWorkerAt: 0,
-      buildTimer: 45
-    }]));
-    // Legacy aggregate alias retained for older helper code; the economy and AI use per-bot stocks.
+    // Each opponent owns its own economy, production timers, strategy and difficulty profile.
+    this.aiByFaction = new Map(this.opponentSettings.map((setting, index) => {
+      const profile = getAIDifficulty(setting.difficulty);
+      const personality = getAIPersonality(setting.personality, index);
+      return [setting.factionId, {
+        factionId: setting.factionId,
+        factionKey: setting.factionKey,
+        difficulty: setting.difficulty,
+        profile,
+        personality,
+        stock: makeAIStartingStock(1.85),
+        waveTimer: Math.max(85, profile.waveSeconds * personality.attackTempo * .68),
+        recruitTimer: 2 + (index % 3) * .65,
+        workerTimer: 5 + (index % 4),
+        phase: 'develop',
+        targetFactionId: null,
+        targetTownId: null,
+        lastThreatAt: -Infinity,
+        waveNumber: 0,
+        waveUnits: [],
+        lastOrder: 0,
+        nextWorkerAt: 0,
+        buildTimer: 28,
+        strategyPhase: 0
+      }];
+    }));
+    // Legacy aggregate alias retained for older helper code.
     this.ai = { waveTimer: 210, waveNumber: 0, waveUnits: [], thinkTimer: 0, stock: makeAIStartingStock(this.opponentFactions.length), lastOrder: 0 };
     this.createTerrainProps();
     if (!this.observerMode) this.createStartingSettlement();
@@ -114,8 +150,11 @@ export class World {
       let mesh;
       if (kind === 'wood') mesh = makeTree();
       else if (kind === 'stone') mesh = makeRock();
-      else if (kind === 'gold') mesh = makeGoldOre();
-      else mesh = makeBerryBush();
+      else if (kind === 'gold' || kind === 'iron' || kind === 'coal') {
+        mesh = makeGoldOre();
+        if (kind === 'iron') mesh.traverse(o => { if (o.isMesh && o.material?.color) o.material.color.setHex(0x858f96); });
+        if (kind === 'coal') mesh.traverse(o => { if (o.isMesh && o.material?.color) o.material.color.setHex(0x35383a); });
+      } else mesh = makeBerryBush();
       mesh.position.set(x, this.terrain.getHeight(x, z), z);
       mesh.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
       this.scene.add(mesh);
@@ -142,6 +181,8 @@ export class World {
       }
       const gx = start.x + (start.x < 0 ? -1 : 1) * (43 + rand() * 8);
       addNode('gold', gx, start.z + (rand() - .5) * 28, 155);
+      addNode('iron', start.x + (start.x < 0 ? 1 : -1) * (48 + rand() * 8), start.z + (rand() - .5) * 30, 150);
+      addNode('coal', start.x + (start.x < 0 ? -1 : 1) * (54 + rand() * 8), start.z + (rand() - .5) * 34, 125);
     }
 
     const density = Number(this.terrain.resourceDensity || 1);
@@ -155,7 +196,7 @@ export class World {
       if (Math.hypot(x - this.enemyStart.x, z - this.enemyStart.z) < 17) continue;
       const roll = rand();
       const woodCutoff = .32 + Math.min(.58, Math.max(.08, .36 * Number(this.terrain.forestDensity || 1)));
-      const kind = roll < .09 ? 'gold' : roll < .23 ? 'stone' : roll < .32 ? 'food' : roll < woodCutoff ? 'wood' : (rand() < .6 ? 'food' : 'stone');
+      const kind = roll < .055 ? 'gold' : roll < .12 ? 'iron' : roll < .16 ? 'coal' : roll < .28 ? 'stone' : roll < .36 ? 'food' : roll < woodCutoff ? 'wood' : (rand() < .6 ? 'food' : 'stone');
       addNode(kind, x, z, kind === 'wood' ? 190 : 145);
     }
 
@@ -172,18 +213,24 @@ export class World {
   createBuilding(type, x, z, side = 'player', complete = true, factionId = null) {
     const def = BUILDINGS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
-    const color = side === 'enemy' ? (this.opponentByFaction.get(identity)?.color ?? this.enemyColor) : this.playerColor;
-    const mesh = makeBuilding(type, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
+    const bot = side === 'enemy' ? this.opponentByFaction.get(identity) : null;
+    const factionKey = bot?.factionKey || identity;
+    const color = side === 'enemy' ? (bot?.color ?? this.enemyColor) : this.playerColor;
+    const mesh = makeBuilding(type, color, factionKey, FACTIONS[factionKey]?.accent ?? 0xc1a36d);
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     mesh.rotation.y = 0;
-    if (!complete) mesh.scale.set(.34, .16, .34);
+    const targetScale = mesh.scale.clone();
+    if (!complete) mesh.scale.set(targetScale.x * .34, targetScale.y * .16, targetScale.z * .34);
     this.scene.add(mesh);
+    const hpBonus = type === 'castle' ? getFactionMechanic(factionKey, 'castleHp') : ['wall','gate'].includes(type) ? getFactionMechanic(factionKey, 'wallHp') : getFactionMechanic(factionKey, 'buildingHp');
+    const buildingHp = Math.round(def.hp * (1 + hpBonus));
     const b = {
-      id: this.nextId++, type, faction: side, factionId: identity,
-      x, z, radius: def.size * .62, mesh, hp: def.hp, maxHp: def.hp, complete,
-      progress: complete ? 1 : 0, buildTime: def.buildTime, selected: false, queue: [], attackTimer: 0,
-      builderIds: new Set(), scaffold: null, serviceTimer: 0
+      id: this.nextId++, type, faction: side, factionId: identity, factionKey,
+      x, z, radius: def.size * .99, mesh, hp: buildingHp, maxHp: buildingHp, complete,
+      progress: complete ? 1 : 0, buildTime: def.buildTime, targetScale, selected: false, queue: [], attackTimer: 0,
+      builderIds: new Set(), scaffold: null, serviceTimer: 0, condition: complete ? 'normal' : 'building', burning: false, specialization: type === 'town' ? 'balanced' : null, upgraded: false
     };
+    if (type === 'farm') { b.cropType = 'wheat'; b.farmCycle = createFarmCycle('wheat'); }
     if (!complete) b.scaffold = this.createScaffold(b);
     mesh.userData.entity = b;
     mesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -225,21 +272,24 @@ export class World {
   createUnit(type, x, z, side = 'player', factionId = null) {
     const def = UNITS[type];
     const identity = factionId || (side === 'enemy' ? this.enemyFaction : this.playerFaction);
-    const color = side === 'enemy' ? (this.opponentByFaction.get(identity)?.color ?? this.enemyColor) : this.playerColor;
-    const mesh = makeUnit(type, side, color, identity, FACTIONS[identity]?.accent ?? 0xc1a36d);
-    const radius = type === 'worker' ? .64 : (UNITS[type]?.role === 'cavalry' ? 1.05 : .72);
+    const bot = side === 'enemy' ? this.opponentByFaction.get(identity) : null;
+    const factionKey = bot?.factionKey || identity;
+    const color = side === 'enemy' ? (bot?.color ?? this.enemyColor) : this.playerColor;
+    const mesh = makeUnit(type, side, color, factionKey, FACTIONS[factionKey]?.accent ?? 0xc1a36d);
+    const radius = type === 'worker' ? .64 : (UNITS[type]?.role === 'cavalry' ? 1.05 : UNITS[type]?.role === 'siege' ? 1.72 : .72);
     const spawn = this.findFreeSpawn(x, z, radius);
     x = spawn.x; z = spawn.z;
     mesh.position.set(x, this.terrain.getHeight(x, z), z);
     this.scene.add(mesh);
+    const id = this.nextId++;
     const u = {
-      id: this.nextId++, type, faction: side,
-      factionId: identity,
+      id, name: generateUnitName(factionKey, id), type, faction: side,
+      factionId: identity, factionKey,
       x, z, radius, mesh, hp: def.hp, maxHp: def.hp, selected: false,
       order: { type: 'idle' }, target: null, attackTimer: .35 + Math.random() * .25,
       moveTarget: null, buildTarget: null,
       healthBar: addHealthBar(this.scene, mesh, color),
-      alive: true, aiRole: 'guard', aiDifficulty: side === 'enemy' ? (this.opponentByFaction.get(identity)?.difficulty || 'normal') : null, path: [], pathIndex: 0, workPhase: Math.random() * 6, homeBase: side === 'enemy' ? this.startByFaction.get(identity) || this.enemyStart : this.playerStart
+      alive: true, morale: 100, stamina: 100, experience: 0, sick: false, diseaseSeverity: 0, diseaseProgress: 0, armor: 0, armorTier: 'clothing', crewRequired: UNITS[type]?.role === 'siege' ? 2 : 0, crewCount: UNITS[type]?.role === 'siege' ? 2 : 0, aiRole: 'guard', aiDifficulty: side === 'enemy' ? (this.opponentByFaction.get(identity)?.difficulty || 'normal') : null, path: [], pathIndex: 0, workPhase: Math.random() * 6, homeBase: side === 'enemy' ? this.startByFaction.get(identity) || this.enemyStart : this.playerStart
     };
     u.healthBar.visible = false;
     mesh.userData.entity = u;
@@ -250,26 +300,38 @@ export class World {
   createStartingSettlement() {
     const { x, z } = this.playerStart;
     this.createBuilding('town', x, z, 'player', true);
-    this.createBuilding('house', x - 13, z - 3, 'player', true);
-    this.createBuilding('farm', x - 16, z + 10, 'player', true);
-    this.createBuilding('barracks', x - 15, z - 11, 'player', true);
-    [[-7, 5], [-8, -5], [-4, 9], [4, 8], [-9, 1]].forEach(([dx, dz]) => this.createUnit('worker', x + dx, z + dz));
+    this.createBuilding('house', x - 14, z - 4, 'player', true);
+    this.createBuilding('house', x + 14, z + 5, 'player', true);
+    this.createBuilding('farm', x - 18, z + 15, 'player', true);
+    this.createBuilding('farm', x + 18, z - 15, 'player', true);
+    this.createBuilding('storehouse', x - 21, z - 13, 'player', true);
+    this.createBuilding('barracks', x + 18, z + 15, 'player', true);
+    this.createBuilding('livestock', x - 28, z + 2, 'player', true);
+    [[-7, 5], [-8, -5], [-4, 9], [4, 8], [-9, 1], [6, -9], [11, 8], [-14, 12]].forEach(([dx, dz]) => this.createUnit('worker', x + dx, z + dz));
     if (this.startArmy) {
       this.createUnit('swordsman', x + 8, z + 2);
       this.createUnit('swordsman', x + 10, z + 5);
       this.createUnit('spearman', x + 8, z - 4);
       this.createUnit('archer', x + 13, z - 1);
       this.createUnit('archer', x + 14, z + 4);
+      this.createUnit('spearman', x + 16, z - 6);
+      this.createUnit('swordsman', x + 20, z - 2);
+      this.createUnit('archer', x + 22, z + 6);
     }
     const workers = this.units.filter(u => u.faction === 'player' && u.type === 'worker');
     const wood = this.findResource('wood', x - 32, z + 16);
     const food = this.findResource('food', x - 23, z - 18);
     const stone = this.findResource('stone', x - 39, z - 4);
-    const farm = this.buildings.find(b => b.faction === 'player' && b.type === 'farm');
+    const farms = this.buildings.filter(b => b.faction === 'player' && b.type === 'farm');
+    const livestock = this.buildings.find(b => b.faction === 'player' && b.type === 'livestock');
     if (workers[0] && wood) workers[0].order = { type: 'gather', target: wood };
     if (workers[1] && food) workers[1].order = { type: 'gather', target: food };
     if (workers[2] && stone) workers[2].order = { type: 'gather', target: stone };
-    if (workers[3] && farm) workers[3].order = { type: 'farm', target: farm };
+    if (workers[3] && farms[0]) workers[3].order = { type: 'farm', target: farms[0] };
+    if (workers[4] && farms[1]) workers[4].order = { type: 'farm', target: farms[1] };
+    if (workers[5] && livestock) workers[5].order = { type: 'farm', target: livestock };
+    if (workers[6] && wood) workers[6].order = { type: 'gather', target: wood };
+    if (workers[7] && food) workers[7].order = { type: 'gather', target: food };
   }
 
   createEnemyCamp(start = this.enemyStart) {
@@ -282,14 +344,23 @@ export class World {
       for (let i = 0; i < 3; i++) this.createUnit('swordsman', x - 9 + i * 3, z - 9, 'enemy', factionId);
       for (let i = 0; i < 2; i++) this.createUnit('spearman', x - 8 + i * 3, z - 15, 'enemy', factionId);
       for (let i = 0; i < 2; i++) this.createUnit('archer', x - 3 + i * 3, z + 10, 'enemy', factionId);
+      this.createUnit('spearman', x - 14, z - 8, 'enemy', factionId);
+      this.createUnit('swordsman', x - 17, z - 11, 'enemy', factionId);
+      this.createUnit('archer', x + 2, z + 13, 'enemy', factionId);
     }
     const w1 = this.createUnit('worker', x + 5, z + 7, 'enemy', factionId);
     const w2 = this.createUnit('worker', x + 7, z + 10, 'enemy', factionId);
+    const w3 = this.createUnit('worker', x + 9, z + 12, 'enemy', factionId);
+    const w4 = this.createUnit('worker', x + 11, z + 14, 'enemy', factionId);
     const wood = this.findResource('wood', x + 33, z + 17);
     const food = this.findResource('food', x + 23, z - 18);
     const farm = this.buildings.find(b => b.faction === 'enemy' && b.factionId === factionId && b.type === 'farm');
     if (wood) w1.order = { type: 'gather', target: wood };
     if (farm) w2.order = { type: 'farm', target: farm };
+    const stone = this.findResource('stone', x - 30, z + 2);
+    const gold = this.findResource('gold', x + 30, z - 2);
+    if (stone) w3.order = { type: 'gather', target: stone };
+    if (gold) w4.order = { type: 'gather', target: gold };
   }
 
   createScaffold(building) {
@@ -369,11 +440,11 @@ export class World {
     this.buildings = this.buildings.filter(b => b !== building);
   }
 
-  spawnProjectile(from, to, damage, faction) {
+  spawnProjectile(from, to, damage, faction, factionId = null) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(.15, 7, 6), new THREE.MeshBasicMaterial({ color: faction === 'enemy' ? 0xe08b70 : 0xe2d09a }));
     mesh.position.set(from.x, this.terrain.getHeight(from.x, from.z) + 1.7, from.z);
     this.scene.add(mesh);
-    this.projectiles.push({ mesh, target: to, damage, faction, speed: 23 });
+    this.projectiles.push({ mesh, target: to, damage, faction, factionId, speed: 23 });
   }
 
 

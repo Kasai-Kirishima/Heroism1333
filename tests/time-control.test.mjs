@@ -31,7 +31,12 @@ test('long browser stalls are clamped without limiting render callbacks', async 
   const steps = getSimulationSteps(2, 8);
   const total = steps.reduce((sum, step) => sum + step, 0);
   assert.ok(Math.abs(total - 0.4) < 1e-8, 'simulation catch-up is protected against tab suspension');
-  const gameSource = await (await import('node:fs/promises')).readFile(new URL('../src/core/game.js', import.meta.url), 'utf8');
+  const fs = await import('node:fs/promises');
+  const gameSource = await fs.readFile(new URL('../src/core/game.js', import.meta.url), 'utf8');
+  const html = await fs.readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(gameSource, /requestAnimationFrame\(this\.animate\)/);
-  assert.doesNotMatch(gameSource, /setTimeout\s*\(\s*this\.animate|fpsLimit|maxFPS|targetFPS/);
+  assert.doesNotMatch(gameSource, /setTimeout\s*\(\s*this\.animate/);
+  assert.match(gameSource, /this\.frameLimit\s*=\s*Math\.max\(0/);
+  assert.match(gameSource, /const renderInterval\s*=\s*this\.frameLimit/);
+  assert.match(html, /id="fps-limit"[\s\S]*?value="0" selected>Без ограничения/);
 });

@@ -1,0 +1,39 @@
+HEROISM 1333 — TEST REPORT 0.10.0
+Date: 2026-11-30
+
+AUTOMATED TESTS
+Command: node --test tests/*.test.mjs
+Result: 80 passed, 0 failed, 0 skipped.
+
+JAVASCRIPT SYNTAX
+Command: find src -name '*.js' -print0 | xargs -0 -n1 node --check
+Result: all source modules passed.
+
+PROJECT INTEGRITY
+Verified by project-integrity.test.mjs:
+- local JavaScript imports resolve;
+- local HTML stylesheet/script/achievement links resolve;
+- no duplicate HTML IDs;
+- 23 faction flags and required texture files are packaged;
+- farm crop selector and pigeon-mail UI hooks exist.
+
+FEATURE-SPECIFIC TESTS
+- Farm sowing/growth/harvest cycle pauses when workers are absent.
+- Four crops map to grain/vegetable products and crop switching is limited to field downtime.
+- Season and drought coefficients affect growth and yield.
+- Pigeon reinforcements require an alliance, validate message type and enforce a cooldown.
+- Existing AI, observer, army hierarchy, pathfinding, diplomacy trade, achievements, mobile input, FPS/time and UI tests remain green.
+
+AI BALANCE MODEL
+Command: node tests/ai-strategy-report.mjs
+Result: completed successfully.
+- 5 AI personalities and 4 difficulty settings simulated for 10 minutes.
+- No-starting-army cases still form an army and launch a first wave between 85 and 150 simulated seconds, depending on difficulty.
+- The simulation models simplified income, building, recruitment and attack tempo; it does not include real combat losses, 3D movement, terrain bottlenecks or pathfinding.
+- Full model output: docs/AI_BALANCE_REPORT_0.10.0.txt.
+
+BROWSER / REAL 3D TEST
+A full interactive 3D match was not executed in this environment. Static source, tests and package structure were checked, but live browser rendering, animation, input and combat must still be verified in a normal browser on desktop and mobile hardware. Do not interpret the automated tests as a completed playtest.
+
+PACKAGE
+GitHub Pages deployment workflow and relative asset paths are preserved. The ZIP archive is checked separately with `unzip -t` after packaging.

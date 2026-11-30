@@ -200,6 +200,10 @@ export function makeBuilding(type, color = 0x9b8060, factionId = 'england', acce
     addTorch(g, -Math.min(2.3, (BUILDING_FRONT_DEPTH[type]||2.3)*.55), 1.5, depth, type==='town'||type==='castle'?1.1:.8);
     if (type==='town'||type==='castle'||type==='temple') addTorch(g, Math.min(2.3, (BUILDING_FRONT_DEPTH[type]||2.3)*.55), 1.5, depth, 1.0);
   }
+  if (!['road','wall','gate'].includes(type)) {
+    const size = type === 'farm' ? 1.42 : type === 'livestock' ? 1.32 : type === 'house' ? 1.27 : type === 'town' || type === 'castle' ? 1.22 : 1.23;
+    g.scale.setScalar(size);
+  }
   return g;
 }
 const BUILDING_FRONT_DEPTH = { town: 2.5, house: 1.5, farm: 2, barracks: 1.9, storehouse: 1.7, castle: 3.7, temple: 2.2, market: 2 };
@@ -216,7 +220,29 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
   const arms=[];for(const side of [-1,1]){const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.48,3,6),type==='worker'?cloth:metal);arm.position.set(side*.38,1.02,0);arm.rotation.z=side*.16;arm.castShadow=true;g.add(arm);arms.push(arm);}
   const legs=[];for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.57,.25),leather);leg.position.set(side*.16,.31,0);leg.castShadow=true;g.add(leg);legs.push(leg);}
 
-  if(type==='worker'){
+  if (['trebuchet','catapult','ballista','batteringRam'].includes(type)) {
+    body.visible = false; head.visible = false; arms.forEach(part => part.visible = false); legs.forEach(part => part.visible = false);
+    const wood = mat(0x69482f), iron = mat(0x777b78,.52,.3);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.7,.38,1.8),wood); deck.position.y=.95; deck.castShadow=true; g.add(deck);
+    for (const x of [-1.08,1.08]) for (const z of [-.72,.72]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.22,12),wood); wheel.rotation.x=Math.PI/2; wheel.position.set(x,.5,z); wheel.castShadow=true; g.add(wheel);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(.14,.14,.26,8),iron); hub.rotation.x=Math.PI/2; hub.position.copy(wheel.position); g.add(hub);
+    }
+    if (type === 'batteringRam') {
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(.24,.3,3.2,8),wood); beam.rotation.z=Math.PI/2; beam.position.set(0,1.8,.2); beam.castShadow=true; g.add(beam);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(.42,.72,6),iron); cap.rotation.z=-Math.PI/2; cap.position.set(1.7,1.8,.2); g.add(cap);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2,.22,2.2),wood); roof.position.set(0,2.7,0); g.add(roof);
+    } else if (type === 'ballista') {
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(2.7,.25,.42),wood); stock.position.set(0,1.45,0); g.add(stock);
+      for (const z of [-.9,.9]) { const arm = new THREE.Mesh(new THREE.BoxGeometry(.16,.2,1.8),wood); arm.position.set(0,1.55,z); g.add(arm); }
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(.045,.065,2.1,6),iron); bolt.rotation.x=Math.PI/2; bolt.position.set(.15,1.6,0); g.add(bolt);
+    } else {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(.22,2.7,.22),wood); frame.position.set(0,2.15,0); frame.rotation.z=type==='trebuchet'?.1:0; g.add(frame);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(.18,3.6,.18),wood); arm.position.set(.2,2.6,0); arm.rotation.z=-.32; g.add(arm);
+      const sling = new THREE.Mesh(new THREE.BoxGeometry(.42,.65,.42),iron); sling.position.set(.85,3.65,0); g.add(sling);
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(.65,.82,.65),wood); counter.position.set(-.45,1.55,0); g.add(counter);
+    }
+  } else if(type==='worker'){
     // Civilian silhouette: soft linen cap, apron, shoulder satchel and a real hoe/axe instead of a soldier's helmet.
     const cap= style==='steppe' ? new THREE.Mesh(new THREE.SphereGeometry(.32,8,6),mat(0x766044)) : new THREE.Mesh(new THREE.CylinderGeometry(.27,.34,.22,8),mat(0x8d7757));
     cap.position.y=1.91;cap.castShadow=true;g.add(cap);
@@ -245,7 +271,9 @@ export function makeUnit(type, faction = 'player', factionColor = null, factionI
       if(factionId==='teutons'||factionId==='hre'||factionId==='france'){const crest=new THREE.Mesh(new THREE.BoxGeometry(.08,.48,.12),accent);crest.position.set(0,2.25,0);g.add(crest);}
       if(factionId==='byzantium'||factionId==='serbia'||factionId==='georgia'){const plume=new THREE.Mesh(new THREE.ConeGeometry(.13,.62,6),mat(0x9d4e3e));plume.position.set(0,2.42,0);plume.rotation.z=.18;g.add(plume);}
     }
-    if(type==='swordsman'||type==='spearman'||type==='heavyInfantry'||type==='shieldbearer'){
+    if(type==='musician'){ const drum=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.28,10),mat(0x875b3f)); drum.rotation.x=Math.PI/2; drum.position.set(.48,1.15,.2); g.add(drum); const stick=new THREE.Mesh(new THREE.CylinderGeometry(.025,.035,.78,5),leather); stick.position.set(.62,1.55,.18); stick.rotation.z=-.5; g.add(stick); }
+    if(type==='medic'||type==='monk'){ const emblem=new THREE.Mesh(new THREE.BoxGeometry(.32,.45,.1),accent); emblem.position.set(0,1.3,.35); g.add(emblem); }
+    if(type==='swordsman'||type==='spearman'||type==='heavyInfantry'||type==='shieldbearer'){ 
       const len=type==='spearman'?2.3:1.35;const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,len,6),leather);shaft.position.set(.48,1.05,.05);shaft.rotation.z=type==='spearman'?-.12:-.6;g.add(shaft);
       if(type==='swordsman'||type==='heavyInfantry'){const blade=new THREE.Mesh(new THREE.BoxGeometry(.08,.65,.1),metal);blade.position.set(.83,1.7,.05);blade.rotation.z=-.6;g.add(blade);}
       else {const tip=new THREE.Mesh(new THREE.ConeGeometry(.13,.35,5),metal);tip.position.set(.75,2.18,.05);tip.rotation.z=-.12;g.add(tip);}

@@ -2,7 +2,18 @@ export const RESOURCES = {
   food:  { label: 'Пища', icon: '🌾' },
   wood:  { label: 'Дерево', icon: '🪵' },
   stone: { label: 'Камень', icon: '🪨' },
-  gold:  { label: 'Золото', icon: '🪙' }
+  gold:  { label: 'Золото', icon: '🪙' },
+  iron:  { label: 'Железо', icon: '⛓️' },
+  coal:  { label: 'Уголь', icon: '⚫' },
+  horses:{ label: 'Лошади', icon: '🐎' },
+  grain: { label: 'Зерно', icon: '🌾' },
+  meat: { label: 'Мясо', icon: '🥩' },
+  milk: { label: 'Молоко', icon: '🥛' },
+  fish: { label: 'Рыба', icon: '🐟' },
+  vegetables: { label: 'Овощи', icon: '🥕' },
+  herbs: { label: 'Травы', icon: '🌿' },
+  salt: { label: 'Соль', icon: '🧂' },
+  leather: { label: 'Кожа', icon: '🟫' }
 };
 
 // Все числовые значения — тестовый баланс вертикального среза.
@@ -18,6 +29,9 @@ export const BUILDINGS = {
   // Сельское хозяйство и производство
   farm: { name: 'Полевое хозяйство', icon: '🌾', hp: 470, size: 4.8, cost: { wood: 65 }, buildTime: 12, category: 'economy', color: 0x9d8c58, description: 'Производит зерно и пищу.' },
   livestock: { name: 'Животноводческая ферма', icon: '🐄', hp: 540, size: 5.2, cost: { wood: 80 }, buildTime: 14, category: 'economy', color: 0x9d8c58, description: 'Разведение скота и производство пищи.' },
+  fishingHut: { name: 'Рыбацкая пристань', icon: '🎣', hp: 480, size: 4.1, cost: { wood: 75, stone: 12 }, buildTime: 13, category: 'economy', color: 0x7b887e, description: 'Добыча рыбы у берега.' },
+  herbGarden: { name: 'Сад лекарственных трав', icon: '🌿', hp: 420, size: 3.8, cost: { wood: 55 }, buildTime: 11, category: 'economy', color: 0x7d895d, description: 'Выращивание трав для лазарета.' },
+  saltworks: { name: 'Соляная варница', icon: '🧂', hp: 500, size: 4.2, cost: { wood: 80, stone: 20 }, buildTime: 15, category: 'economy', color: 0x827c6a, description: 'Добыча соли у побережья.' },
   mill: { name: 'Мельница', icon: '⚙️', hp: 560, size: 4.4, cost: { wood: 100 }, buildTime: 16, category: 'economy', color: 0xa18b5a, description: 'Повышает отдачу ближайших ферм.' },
   slaughterhouse: { name: 'Бойня', icon: '🥩', hp: 580, size: 4.2, cost: { wood: 80, stone: 25 }, buildTime: 15, category: 'economy', color: 0x8c6b55, description: 'Переработка животноводческой продукции.' },
   smithy: { name: 'Кузница', icon: '⚒️', hp: 720, size: 4.5, cost: { wood: 85, stone: 70, gold: 10 }, buildTime: 18, category: 'economy', color: 0x70635a, description: 'Оружие, броня и инструменты.' },
@@ -56,7 +70,7 @@ export const BUILDINGS = {
 
 export const BUILDING_CATEGORIES = {
   admin: { name: 'Город', icon: '🏘️', types: ['town','house','storehouse','market','diplomacy','pigeonPost'] },
-  economy: { name: 'Экономика', icon: '🌾', types: ['farm','livestock','mill','slaughterhouse','smithy','mine','quarry','sawmill','workshop'] },
+  economy: { name: 'Экономика', icon: '🌾', types: ['farm','livestock','fishingHut','herbGarden','saltworks','mill','slaughterhouse','smithy','mine','quarry','sawmill','workshop'] },
   military: { name: 'Армия', icon: '⚔️', types: ['barracks','archery','stable','cavalry','recruitment','officerAcademy','factionHall'] },
   defense: { name: 'Оборона', icon: '🏰', types: ['castle','wall','gate','tower','camp'] },
   civic: { name: 'Наука и вера', icon: '📜', types: ['institute','temple','infirmary','laboratory'] },
@@ -75,7 +89,14 @@ export const UNITS = {
   militia: { name: 'Ополченец', icon: '⚒️', hp: 95, speed: 3.6, damage: 13, range: 1.8, attackRate: 1.15, cost: { food: 22 }, trainTime: 6, population: 1, color: 0x9a8a6a, role: 'melee' },
   lightCavalry: { name: 'Лёгкий всадник', icon: '🐎', hp: 165, speed: 5.8, damage: 24, range: 2.1, attackRate: .95, cost: { food: 65, gold: 18, wood: 8 }, trainTime: 16, population: 2, color: 0x9a7657, role: 'cavalry' },
   heavyCavalry: { name: 'Тяжёлый всадник', icon: '♞', hp: 255, speed: 4.8, damage: 38, range: 2.1, attackRate: 1.1, cost: { food: 85, gold: 35, stone: 12 }, trainTime: 23, population: 2, color: 0x858d92, role: 'cavalry' },
-  horseArcher: { name: 'Конный лучник', icon: '🏹', hp: 125, speed: 6.4, damage: 16, range: 10, attackRate: 1.4, cost: { food: 58, wood: 20, gold: 12 }, trainTime: 19, population: 2, color: 0x9c8053, role: 'ranged' }
+  horseArcher: { name: 'Конный лучник', icon: '🏹', hp: 125, speed: 6.4, damage: 16, range: 10, attackRate: 1.4, cost: { food: 58, wood: 20, gold: 12, horses: 1 }, trainTime: 19, population: 2, color: 0x9c8053, role: 'ranged' },
+  musician: { name: 'Музыкант', icon: '🥁', hp: 82, speed: 3.6, damage: 4, range: 1.7, attackRate: 1.4, cost: { food: 38, gold: 8 }, trainTime: 14, population: 1, color: 0xb49c6b, role: 'support' },
+  monk: { name: 'Монах / капеллан', icon: '✚', hp: 96, speed: 3.2, damage: 7, range: 2, attackRate: 1.5, cost: { food: 45, gold: 18 }, trainTime: 18, population: 1, color: 0xd0c4a6, role: 'support' },
+  medic: { name: 'Полевой медик', icon: '⚕️', hp: 90, speed: 3.8, damage: 3, range: 1.5, attackRate: 1.5, cost: { food: 42, wood: 12, gold: 12 }, trainTime: 16, population: 1, color: 0xbfc2b2, role: 'support' },
+  trebuchet: { name: 'Требушет', icon: '🏹', hp: 430, speed: 1.35, damage: 120, range: 32, attackRate: 5.2, cost: { food: 90, wood: 145, stone: 70, gold: 35 }, trainTime: 42, population: 3, color: 0x806448, role: 'siege' },
+  catapult: { name: 'Катапульта', icon: '🪨', hp: 350, speed: 1.7, damage: 85, range: 25, attackRate: 4.2, cost: { food: 65, wood: 105, stone: 55 }, trainTime: 32, population: 3, color: 0x806448, role: 'siege' },
+  ballista: { name: 'Баллиста', icon: '➶', hp: 310, speed: 2.0, damage: 62, range: 28, attackRate: 2.8, cost: { food: 55, wood: 85, stone: 30 }, trainTime: 28, population: 2, color: 0x806448, role: 'siege' },
+  batteringRam: { name: 'Таран', icon: '🪵', hp: 520, speed: 1.55, damage: 145, range: 2.6, attackRate: 3.4, cost: { food: 70, wood: 160, stone: 35 }, trainTime: 34, population: 3, color: 0x806448, role: 'siege' }
 };
 
 // Общие игровые классы доступны всем фракциям в прототипе. Названия и бонусы фракций сохранены из дизайн-библии.
@@ -105,4 +126,4 @@ export const FACTIONS = {
   pirates: { name: 'Пираты', color: 0x4c5b5c, accent: 0xb99c69, bonus: 'Рейдерский флот', description: 'Доступные корабли, средние войска и слабые здания.' }
 };
 
-export const FACTION_KEYS = Object.keys(FACTIONS);
+export const FACTION_KEYS = Object.keys(FACTIONS).sort((a,b)=>FACTIONS[a].name.localeCompare(FACTIONS[b].name,'ru'));

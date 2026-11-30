@@ -1,0 +1,12 @@
+HEROISM 1333 — AI STRATEGY MODEL
+10-minute model; simplified harvesting, construction and training; no combat losses or live navigation.
+balanced: easy: combat 52, workers 15, buildings 15, waves 3 | normal: combat 62, workers 8, buildings 15, waves 3 | hard: combat 64, workers 8, buildings 15, waves 4 | expert: combat 65, workers 8, buildings 15, waves 5
+aggressor: easy: combat 52, workers 14, buildings 15, waves 3 | normal: combat 62, workers 8, buildings 15, waves 4 | hard: combat 63, workers 8, buildings 15, waves 5 | expert: combat 64, workers 8, buildings 15, waves 6
+defender: easy: combat 52, workers 15, buildings 15, waves 2 | normal: combat 63, workers 8, buildings 15, waves 3 | hard: combat 64, workers 8, buildings 15, waves 3 | expert: combat 65, workers 8, buildings 15, waves 4
+economist: easy: combat 52, workers 16, buildings 16, waves 2 | normal: combat 64, workers 8, buildings 15, waves 3 | hard: combat 65, workers 8, buildings 15, waves 3 | expert: combat 66, workers 8, buildings 15, waves 4
+opportunist: easy: combat 52, workers 15, buildings 15, waves 3 | normal: combat 62, workers 8, buildings 15, waves 4 | hard: combat 64, workers 8, buildings 15, waves 5 | expert: combat 65, workers 8, buildings 15, waves 6
+No-start-army cases:
+easy: combat 51, workers 8, buildings 15, waves 3, first wave 150s
+normal: combat 52, workers 8, buildings 15, waves 3, first wave 113s
+hard: combat 53, workers 8, buildings 15, waves 4, first wave 92s
+expert: combat 54, workers 8, buildings 15, waves 5, first wave 85s

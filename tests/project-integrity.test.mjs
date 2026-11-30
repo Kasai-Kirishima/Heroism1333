@@ -33,6 +33,9 @@ test('HTML local styles, script and achievement links resolve', async () => {
   }
   assert.match(html, /id="achievement-overlay"/);
   assert.match(html, /id="open-achievements-from-menu"/);
+  const hud = await readFile(path.join(root, 'src/ui/hud.js'), 'utf8');
+  assert.match(hud, /data-action=\"farm-crop\"/);
+  assert.match(hud, /data-pigeon-message=\"reinforcements\"/);
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length, 'HTML contains duplicate id attributes');
 });

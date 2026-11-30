@@ -7,9 +7,17 @@ import { InputController } from './input.js';
 import { HUD } from '../ui/hud.js';
 import { FogOfWar } from './fog.js';
 import { Environment } from './environment.js';
-import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock, findNearestHostileTown } from './ai-balance.js';
+import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock } from './ai-balance.js';
+import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget } from './ai-brain.js';
 import { AchievementTracker } from './achievements.js';
 import { nextTimeSpeed, normalizeTimeSpeed, getSimulationSteps } from './time-control.js';
+import { findPathAStar } from './navigation.js';
+import { createSquadGroup, createParentArmyGroup, collectGroupUnitIds, findUnitGroupAtLevel, disbandArmyGroup as disbandArmyGroupRecord, addUnitsToSquad, detachUnitFromSquad, handleArmyCommanderLoss } from './army-organization.js';
+import { TECHNOLOGIES, createResearchState, startResearch as startTechnologyResearch, advanceResearch, getResearchBonuses, chooseAIResearch } from './research.js';
+import { createDiplomacyState, areDiplomaticEnemies, proposeDiplomacy as proposeDiplomaticAction, sendPigeonMessage as sendPigeonMessageRecord, tickDiplomacyTrade, getDiplomacyPair, getDiplomacyStatusLabel, modifyRelation } from './diplomacy.js';
+import { tickUnitCondition, moraleDamageMultiplier, movementStaminaMultiplier, applyDisease, tickDisease, captureChance, ARMOR_TIERS, canUpgradeArmor, shouldSpreadDisease } from './field-systems.js';
+import { addFoodProduct, consumeFood, spoilFood, executeMarketTrade, getSeasonMovementFactor, getTownSpecializationBonus, TOWN_SPECIALIZATIONS, canUpgradeBuilding, getFactionMechanic, getFactionUnitDamageBonus, getFactionMovementBonus, getFactionAdjustedCost } from './economy-systems.js';
+import { createFarmCycle, setFarmCrop as changeFarmCrop, tickFarmCycle } from './farm-systems.js';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -25,19 +33,25 @@ export class Game {
     this.startHour = Number.isFinite(Number(this.config.startHour)) ? THREE.MathUtils.clamp(Number(this.config.startHour), 0, 23) : 6;
     this.environment = new Environment(this.scene, this.sun, setup.hemi, this.terrain, { ...this.config, startHour: this.startHour, season: 'Весна' });
     this.world = new World(this.scene, this.terrain, this.config);
+    const factionIds = [...(this.playerFaction ? [this.playerFaction] : []), ...this.world.opponentFactions];
+    this.researchStates = new Map(factionIds.map(id => [id, createResearchState(id)]));
+    this.diplomacy = createDiplomacyState(factionIds, 'war');
+    this.prisoners = []; this.researchTimer = 0; this.diseaseTimer = 0; this.diplomacyTimer = 0; this.eventTimer = 0; this.lastDiseaseNotice = -Infinity; this.droughtTimer = 0; this.worldEventSequence = 0;
     this.fog = new FogOfWar(this.scene, this.terrain, this.world);
     if (this.config.observerMode || this.config.noFog) this.fog.disable();
-    this.resources = { food: 260, wood: 390, stone: 220, gold: 130 };
+    this.resources = { food: 260, wood: 390, stone: 220, gold: 130, iron: 35, coal: 22, horses: 8, leather: 14, grain: 95, meat: 22, milk: 18, fish: 0, vegetables: 42, herbs: 4, salt: 2 };
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
     this.cameraTarget = new THREE.Vector3(this.config.observerMode ? 0 : this.world.playerStart.x, 0, this.config.observerMode ? 0 : this.world.playerStart.z);
-    this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.02 : .86; this.cameraDistance = this.config.observerMode ? Math.max(330, this.mapSize * 1.22) : Math.min(112, Math.max(78, this.mapSize * .31));
-    this.paused = false; this.speed = 1; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
+    this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.43 : 1.39; this.cameraDistance = this.config.observerMode ? Math.max(330, this.mapSize * 1.22) : Math.min(112, Math.max(78, this.mapSize * .31));
+    this.paused = false; this.speed = 1; this.trainingMode = this.config.trainingMode === true; this.landscapingTasks = []; this.lastLinePlacement = null; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
     this.day = 1; this.year = 1333; this.season = 'Весна'; this.gameOver = false; this.shiftHeld = false;
     this.attackMovePending = false;
     this.controlGroups = new Map(); this.formation = 'line'; this.stance = 'defensive';
-    this.fpsFrames = 0; this.fpsTimer = 0; this.healthTimer = 0; this.animTimer = 0; this.cullTimer = 0; this.torchTimer = 0; this.aiThinkTimer = 0; this.shadowRefreshTimer = 0; this.achievementTimer = 0; this.fogAchievementTimer = 0; this.torchesVisible = false; this.unitSpatialGrid = new Map(); this.unitSpatialCell = 6;
-    this.lastTime = performance.now();
+    this.armyGroups = new Map(); this.armyGroupSelection = new Set(); this.armyDraftSelection = new Set(); this.nextArmyGroupId = 1; this.armyPanelOpen = false;
+    this.fpsFrames = 0; this.fpsTimer = 0; this.healthTimer = 0; this.animTimer = 0; this.cullTimer = 0; this.torchTimer = 0; this.aiThinkTimer = 0; this.shadowRefreshTimer = 0; this.achievementTimer = 0; this.fogAchievementTimer = 0; this.torchesVisible = false; this.unitSpatialGrid = new Map(); this.unitSpatialCell = 7; this.buildingSpatialGrid = new Map(); this.buildingSpatialCell = 30; this.buildingGridTimer = 0;
+    this.lastTime = performance.now(); this.frameLimit = Math.max(0, Number(this.config.clientSettings?.fpsLimit) || 0);
     this.input = new InputController(this); this.hud = new HUD(this);
+    this.applyGraphicsSettings(this.config.clientSettings || {});
     this.achievements = new AchievementTracker({ onUnlock: achievement => this.hud.showAchievement(achievement) });
     this.hud.updateAchievementBadge(this.achievements);
     if (!this.config.observerMode) this.achievements.record('matchStarted', {}, this.achievementContext());
@@ -58,37 +72,47 @@ export class Game {
   }
 
   animate(now) {
-    // Rendering is intentionally uncapped: this callback runs once per browser
-    // animation frame. The 50 ms clamp below protects simulation from tab stalls;
-    // it is not an FPS limiter.
-    const frameDelta = Math.max(0, (now - this.lastTime) / 1000);
-    const dt = Math.min(frameDelta, .05);
-    this.lastTime = now;
-    this.input.handleCamera(dt);
-    this.fogTimer += dt;
-    if (this.fogTimer >= .55) { this.fogTimer = 0; this.fog.update(); }
-    if (!this.paused && !this.gameOver) {
-      for (const scaledStep of getSimulationSteps(frameDelta, this.speed, { maxStep: this.config.observerMode ? .2 : 1 / 30 })) this.stepSimulation(scaledStep);
-    }
-    this.healthTimer += dt;
-    if (this.healthTimer >= .2) { this.healthTimer = 0; this.updateHealthBars(); }
-    this.cullTimer += dt; if (this.cullTimer >= .8) { this.cullTimer = 0; this.updateWorldCulling(); }
-    if (this.renderer.shadowMap.enabled) {
-      this.shadowRefreshTimer += dt;
-      if (this.shadowRefreshTimer >= 1.6) { this.renderer.shadowMap.needsUpdate = true; this.shadowRefreshTimer = 0; }
-    }
-    this.renderer.render(this.scene, this.camera);
-    this.fpsFrames++; this.fpsTimer += frameDelta;
-    if (this.fpsTimer >= .5) {
-      this.hud.updateFps(this.fpsFrames / this.fpsTimer);
-      this.fpsFrames = 0; this.fpsTimer = 0;
-    }
-    this.uiTimer += dt;
-    if (this.uiTimer > .32) {
-      this.uiTimer = 0;
-      this.hud.updateResources(); this.hud.renderSelection(); this.hud.updateMinimap();
-    }
+    // Queue the next frame first: one broken AI tick must never freeze the render loop.
     requestAnimationFrame(this.animate);
+    try {
+      const frameDelta = Math.max(0, (now - this.lastTime) / 1000);
+      const dt = Math.min(frameDelta, .05);
+      this.lastTime = now;
+      this.input.handleCamera(dt);
+      this.fogTimer += dt;
+      if (this.fogTimer >= .55) { this.fogTimer = 0; this.fog.update(); }
+      if (!this.paused && !this.gameOver) {
+        for (const scaledStep of getSimulationSteps(frameDelta, this.speed, { maxStep: this.config.observerMode ? .45 : 1 / 30 })) {
+          try { this.stepSimulation(scaledStep); }
+          catch (error) { console.error('Simulation tick recovered:', error); this.hud?.setStatus('Симуляция восстановлена.'); }
+        }
+      }
+      this.healthTimer += dt;
+      if (this.healthTimer >= .2) { this.healthTimer = 0; this.updateHealthBars(); }
+      this.cullTimer += dt;
+      if (this.cullTimer >= .8) { this.cullTimer = 0; this.updateWorldCulling(); }
+      if (this.renderer.shadowMap.enabled) {
+        this.shadowRefreshTimer += dt;
+        if (this.shadowRefreshTimer >= 1.6) { this.renderer.shadowMap.needsUpdate = true; this.shadowRefreshTimer = 0; }
+      }
+      const renderInterval=this.frameLimit>0?1/this.frameLimit:0;
+      if(!renderInterval||now-(this._lastRenderedAt||0)>=renderInterval*1000){
+        this.renderer.render(this.scene,this.camera);this._lastRenderedAt=now;this.fpsFrames++;
+      }
+      this.fpsTimer += frameDelta;
+      if (this.fpsTimer >= .5) {
+        this.hud.updateFps(this.fpsFrames / Math.max(.001, this.fpsTimer));
+        this.fpsFrames = 0; this.fpsTimer = 0;
+      }
+      this.uiTimer += dt;
+      if (this.uiTimer > .32) {
+        this.uiTimer = 0;
+        this.hud.updateResources(); this.hud.renderSelection(); this.hud.updateMinimap();
+      }
+    } catch (error) {
+      if (!this._frameRecoveryLogged) { console.error('Frame loop recovered:', error); this._frameRecoveryLogged = true; }
+      this.hud?.setStatus('Ошибка кадра: отрисовка продолжена.');
+    }
   }
 
   stepSimulation(scaled) {
@@ -109,11 +133,24 @@ export class Game {
     this.torchTimer += scaled;
     if (this.torchTimer >= .8) { this.updateTorchLighting(this.torchTimer); this.torchTimer %= .8; }
     this.updateUnits(scaled);
+    this.updateLandscaping(scaled);
     this.world.updateAnimals(scaled);
     this.updateProjectiles(scaled);
     this.world.updateEffects(scaled);
     this.updateConstruction(scaled);
+    this.updateBuildingUpgrades(scaled);
+    this.updateRepairs(scaled);
+    this.updateBuildingConditions(scaled);
     this.updateTraining(scaled);
+    this.updateResearch(scaled);
+    this.updateUnitConditions(scaled);
+    this.diseaseTimer += scaled;
+    if (this.diseaseTimer >= 10) { this.updateDiseases(this.diseaseTimer); this.diseaseTimer = 0; }
+    this.diplomacyTimer += scaled;
+    if (this.diplomacyTimer >= 5) { this.updateDiplomacy(this.diplomacyTimer); this.diplomacyTimer = 0; }
+    this.eventTimer += scaled;
+    if (this.eventTimer >= 150) { this.processWorldEvent(); this.eventTimer = 0; }
+    this.droughtTimer = Math.max(0, this.droughtTimer - scaled);
     this.aiTimer += scaled;
     while (this.aiTimer >= 1) { this.aiTimer -= 1; this.strategyTick(); }
     this.tickTimer += scaled;
@@ -124,13 +161,29 @@ export class Game {
     const units = this.world.units;
     this.rebuildUnitSpatialIndex();
     this.aiThinkTimer += dt;
-    const shouldThink = this.aiThinkTimer >= .24;
-    if (shouldThink) this.aiThinkTimer = 0;
+    if (this.aiThinkTimer >= .16) this.aiThinkTimer %= .16;
+    this.buildingGridTimer += dt;
+    if (!this.buildingSpatialGrid.size || this.buildingGridTimer >= .9) { this.rebuildBuildingSpatialIndex(); this.buildingGridTimer = 0; }
     for (const u of units) {
       if (!u.alive) continue;
-      if (shouldThink) { if (u.faction === 'enemy') this.enemyThink(u); else this.playerAutoDefend(u); }
+      u._nextThinkAt ??= this.elapsed + ((u.id * .173) % .9);
+      if (this.elapsed >= u._nextThinkAt) {
+        try { if (u.faction === 'enemy') this.enemyThink(u); else this.playerAutoDefend(u); }
+        catch (error) { console.warn('Unit AI recovered:', u.id, error); }
+        u._nextThinkAt = this.elapsed + .58 + ((u.id * .071) % .32);
+      }
       const order = u.order || { type: 'idle' };
       let target = null, moving = false, working = false;
+      if (['medic','monk'].includes(u.type) && ['idle','heal'].includes(order.type)) {
+        const ally = this.world.units.filter(other => other !== u && other.alive && other.factionId === u.factionId && other.hp < other.maxHp * .94)
+          .sort((a,b) => (a.hp/a.maxHp)-(b.hp/b.maxHp) || Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];
+        if (ally) {
+          const distance = Math.hypot(ally.x-u.x,ally.z-u.z);
+          if (distance > 5.5) { const bx=u.x,bz=u.z; this.moveTowards(u,ally.x,ally.z,dt,4.5); moving=Math.hypot(u.x-bx,u.z-bz)>.001; }
+          else { const rate = u.type === 'medic' ? 1.5 : .55; ally.hp = Math.min(ally.maxHp, ally.hp + rate*dt); this.world.updateHealth(ally); working = true; }
+        }
+        u.mesh.position.set(u.x,this.terrain.getHeight(u.x,u.z),u.z); this.relocateUnitInSpatialIndex(u); this.animateUnit(u,dt,moving,working,false); continue;
+      }
       if (order.type === 'attack') {
         if (!this.entityAlive(order.target) || !this.isHostile(u, order.target)) { u.order = order.resumeOrder || { type: 'idle' }; continue; }
         target = order.target;
@@ -144,7 +197,7 @@ export class Game {
       if (target) {
         const beforeX=u.x,beforeZ=u.z; this.moveToAttackSlot(u, target, dt);
         moving=Math.hypot(u.x-beforeX,u.z-beforeZ)>.001;
-      } else if (['move','attackMove','gather','build','farm','patrol'].includes(order.type)) {
+      } else if (['move','attackMove','gather','build','upgrade','farm','patrol','flatten','repair'].includes(order.type)) {
         let tx=order.x,tz=order.z,stop=(order.type==='move'||order.type==='attackMove'||order.type==='patrol')?1.0:1.5;
         if(order.type==='patrol'){
           const forwardDistance=Math.hypot(u.x-order.x,u.z-order.z);
@@ -160,23 +213,29 @@ export class Game {
           }
           const node=order.target; const dx=u.x-node.x,dz=u.z-node.z,dist=Math.hypot(dx,dz)||1;
           tx=node.x+dx/dist*(node.radius+.2);tz=node.z+dz/dist*(node.radius+.2);stop=.4;
-        } else if(order.type==='build'&&order.target) {
-          if(order.target.complete){u.order={type:'idle'};continue;}
-          const b=order.target; const a=(u.id%4)*Math.PI/2;
+        } else if((order.type==='build'||order.type==='upgrade'||order.type==='repair')&&order.target) {
+          const b=order.target;
+          if(order.type==='build'&&b.complete){u.order={type:'idle'};continue;}
+          if(order.type==='repair'&&(!b.complete||b.hp>=b.maxHp)){u.order={type:'idle'};continue;}
+          const a=(u.id%4)*Math.PI/2;
           tx=b.x+Math.cos(a)*(b.radius+u.radius+1.0);tz=b.z+Math.sin(a)*(b.radius+u.radius+1.0);stop=.45;
         } else if(order.type==='farm'&&order.target) {
           const b=order.target;
           if(!b.complete){tx=b.x+b.radius+u.radius+1;tz=b.z;}
           else {const a=(u.id%4)*Math.PI/2;tx=b.x+Math.cos(a)*(b.radius+1.6);tz=b.z+Math.sin(a)*(b.radius+1.6);}
           stop=.6;
+        } else if(order.type==='flatten'&&order.target) {
+          const task=order.target, angle=(u.id*GOLDEN_ANGLE)%(Math.PI*2);
+          tx=task.x+Math.cos(angle)*Math.min(5,task.radius*.35); tz=task.z+Math.sin(angle)*Math.min(5,task.radius*.35); stop=1.2;
         }
         if(Number.isFinite(tx)&&Number.isFinite(tz)){
           const bx=u.x,bz=u.z;this.moveTowards(u,tx,tz,dt,stop);
           moving=Math.hypot(u.x-bx,u.z-bz)>.001;
           const distanceToWork=order.target?Math.hypot(u.x-order.target.x,u.z-order.target.z):Infinity;
           if(order.type==='gather')working=distanceToWork<=2.85;
-          else if(order.type==='build'&&order.target)working=distanceToWork<=order.target.radius+u.radius+3.2;
+          else if((order.type==='build'||order.type==='upgrade'||order.type==='repair')&&order.target)working=distanceToWork<=order.target.radius+u.radius+3.2;
           else if(order.type==='farm'&&order.target)working=distanceToWork<=order.target.radius+u.radius+2.6;
+          else if(order.type==='flatten'&&order.target)working=distanceToWork<=order.target.radius+6;
         }
       }
       u.mesh.position.set(u.x,this.terrain.getHeight(u.x,u.z),u.z);
@@ -222,6 +281,22 @@ export class Game {
     this.unitSpatialGrid = grid;
   }
 
+  rebuildBuildingSpatialIndex() {
+    const grid = new Map(), cell = this.buildingSpatialCell;
+    for (const building of this.world.buildings) {
+      const key = `${Math.floor(building.x / cell)},${Math.floor(building.z / cell)}`;
+      let bucket = grid.get(key); if (!bucket) grid.set(key, bucket = []);
+      bucket.push(building);
+    }
+    this.buildingSpatialGrid = grid;
+  }
+
+  nearbyBuildings(x, z, radius = 36) {
+    const cell=this.buildingSpatialCell,gx=Math.floor(x/cell),gz=Math.floor(z/cell),span=Math.ceil(radius/cell)+1,result=[];
+    for(let dz=-span;dz<=span;dz++)for(let dx=-span;dx<=span;dx++){const bucket=this.buildingSpatialGrid.get(`${gx+dx},${gz+dz}`);if(bucket)result.push(...bucket);}
+    return result;
+  }
+
   relocateUnitInSpatialIndex(unit) {
     const cell = this.unitSpatialCell;
     const key = `${Math.floor(unit.x / cell)},${Math.floor(unit.z / cell)}`;
@@ -254,15 +329,16 @@ export class Game {
     if (!this.terrain.isWalkable(x, z)) return false;
     const unitRadius = unit.radius ?? .72;
     // Buildings are solid obstacles for every unit, including friendly units.
-    for (const building of this.world.buildings) {
+    for (const building of this.nearbyBuildings(x, z, unitRadius + 42)) {
       const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
       const dx = x - building.x, dz = z - building.z;
       if (dx * dx + dz * dz < minDistance * minDistance) return false;
     }
-    // Spatial hash keeps unit collision checks local instead of scanning the entire army.
+    // Dynamic unit spacing is deliberately softer than building collision:
+    // large formations must be able to flow through gaps without locking into a crowd.
     for (const other of this.nearbyUnits(x, z, unitRadius + 1.3)) {
       if (other === unit || !other.alive) continue;
-      const minDistance = unitRadius + (other.radius ?? .72) + .14;
+      const minDistance = Math.max(.56, unitRadius + (other.radius ?? .72) - .38);
       const dx = x - other.x, dz = z - other.z;
       if (dx * dx + dz * dz < minDistance * minDistance) return false;
     }
@@ -270,32 +346,75 @@ export class Game {
   }
 
   moveTowards(u, tx, tz, dt, stopDistance = .5) {
-    const dx = tx - u.x, dz = tz - u.z, d = Math.hypot(dx, dz);
-    if (d <= stopDistance) return;
-    const step = Math.min(d - stopDistance, UNITS[u.type].speed * dt);
-    const ux = dx / d, uz = dz / d;
-    const baseHeight = this.terrain.getHeight(u.x, u.z);
+    const dx = tx - u.x, dz = tz - u.z, distance = Math.hypot(dx, dz);
+    if (distance <= stopDistance) { u._navPath = null; return; }
+    const staminaFactor = movementStaminaMultiplier(u.stamina ?? 100);
+    const techBonus = this.getResearchBonuses(u.factionId).movement || 0;
+    const onRoad = this.nearbyBuildings(u.x, u.z, 7).some(building => building.type === 'road' && building.factionId === u.factionId && Math.hypot(building.x-u.x, building.z-u.z) < 7);
+    const mountain = this.terrain.getHeight(u.x, u.z) > 8;
+    const factionMoveBonus = getFactionMovementBonus(u.factionKey, u.type, { mountain });
+    const seasonFactor = getSeasonMovementFactor(this.season, this.environment.weather, onRoad, UNITS[u.type].role);
+    const step = Math.min(distance - stopDistance, UNITS[u.type].speed * staminaFactor * (1 + techBonus + factionMoveBonus) * seasonFactor * dt);
+    const startHeight = this.terrain.getHeight(u.x, u.z);
     const candidate = (x, z) => this.canOccupyUnitPosition(u, x, z)
-      && Math.abs(this.terrain.getHeight(x, z) - baseHeight) < 1.55;
+      && Math.abs(this.terrain.getHeight(x, z) - startHeight) < 1.75;
+
+    const goalChanged = !Number.isFinite(u._navGoalX) || Math.hypot(tx-u._navGoalX,tz-u._navGoalZ)>10;
+    if (goalChanged) { u._navPath = null; u._navPathIndex = 0; u._navGoalX = tx; u._navGoalZ = tz; u._navBlocked = 0; }
+    if (u._navPath?.length) {
+      while (u._navPathIndex < u._navPath.length - 1) {
+        const waypoint = u._navPath[u._navPathIndex];
+        if (Math.hypot(waypoint.x-u.x, waypoint.z-u.z) > 2.5) break;
+        u._navPathIndex++;
+      }
+    }
+
+    const ux = dx / distance, uz = dz / distance;
     let nx = u.x + ux * step, nz = u.z + uz * step;
     if (!candidate(nx, nz)) {
-      // Side-step around solid buildings, other units, water and steep terrain.
-      const angles = [Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, Math.PI * .75, -Math.PI * .75, Math.PI];
-      let best = null, score = Infinity;
-      for (const a of angles) {
-        const ca = Math.cos(a), sa = Math.sin(a);
-        const px = u.x + (ux * ca - uz * sa) * step;
-        const pz = u.z + (ux * sa + uz * ca) * step;
-        if (!candidate(px, pz)) continue;
-        const s = Math.hypot(tx - px, tz - pz) + Math.abs(this.terrain.getHeight(px, pz) - baseHeight) * 1.4;
-        if (s < score) { score = s; best = { x: px, z: pz }; }
+      u._navBlocked = (u._navBlocked || 0) + dt;
+      const realNow = performance.now();
+      if ((!u._navPath?.length || u._navBlocked > 1.0) && realNow - (u._lastPathQueryAt || 0) > 850) {
+        // A global request budget prevents a blocked 100-unit army from running
+        // dozens of A* searches in one render frame.
+        if (realNow - (this._pathBudgetAt || 0) > 120) { this._pathBudgetAt = realNow; this._pathBudget = 5; }
+        if ((this._pathBudget || 0) > 0) {
+          this._pathBudget--;
+          u._lastPathQueryAt = realNow;
+          const localGoal = this.terrain.nearestWalkable(tx, tz);
+          const path = findPathAStar({x:u.x,z:u.z}, localGoal, (x,z) => {
+          if (!this.terrain.isWalkable(x,z)) return false;
+          return !this.nearbyBuildings(x,z,48).some(building => {
+            const min=(building.radius??2.2)*.9+(u.radius??.72)+.3;
+            return (x-building.x)**2+(z-building.z)**2<min*min;
+          });
+          }, {mapSize:this.mapSize,cellSize:this.mapSize>3072?8:this.mapSize>2048?7:5,margin:Math.min(680,Math.max(150,distance*.62)),maxNodes:6400,maxPath:320});
+          u._navPath = path.length ? path : null; u._navPathIndex=0; u._navBlocked=0;
+        }
       }
-      if (!best) return;
-      nx = best.x; nz = best.z;
+      const waypoint=u._navPath?.[u._navPathIndex];
+      const targetX=waypoint?.x??tx,targetZ=waypoint?.z??tz;
+      const ndx=targetX-u.x,ndz=targetZ-u.z,nd=Math.hypot(ndx,ndz)||1;
+      const angles=[0,Math.PI/8,-Math.PI/8,Math.PI/4,-Math.PI/4,Math.PI/2,-Math.PI/2,Math.PI*.75,-Math.PI*.75,Math.PI];
+      let best=null,score=Infinity;
+      for(const a of angles){
+        const px=u.x+(ndx/nd*Math.cos(a)-ndz/nd*Math.sin(a))*step;
+        const pz=u.z+(ndx/nd*Math.sin(a)+ndz/nd*Math.cos(a))*step;
+        if(!candidate(px,pz))continue;
+        const value=Math.hypot(targetX-px,targetZ-pz)+Math.abs(this.terrain.getHeight(px,pz)-startHeight)*1.1;
+        if(value<score){score=value;best={x:px,z:pz};}
+      }
+      if(!best)return;
+      nx=best.x;nz=best.z;
+    } else {
+      u._navBlocked=0;
+      // A previously cached path is no longer needed after a direct clear segment.
+      if (u._navPath?.length && Math.hypot(tx-u.x,tz-u.z)<8) u._navPath=null;
     }
     if (candidate(nx, nz)) {
+      const moveX = nx - u.x, moveZ = nz - u.z;
       u.x = nx; u.z = nz;
-      u.mesh.rotation.y = Math.atan2(ux, uz);
+      if (Math.hypot(moveX, moveZ) > .0001) u.mesh.rotation.y = Math.atan2(moveX, moveZ);
     }
   }
 
@@ -305,6 +424,144 @@ export class Game {
     if(this.formation==='wedge'){const row=Math.floor(Math.sqrt(index*2)),slot=index-row*(row+1)/2;return {x:(slot-row/2)*gap,z:row*gap*.9};}
     if(this.formation==='square'){const cols=Math.ceil(Math.sqrt(count));return {x:(index%cols-(cols-1)/2)*gap,z:Math.floor(index/cols)*gap};}
     const cols=Math.min(8,Math.max(3,Math.ceil(Math.sqrt(count)*1.35)));return {x:(index%cols-(cols-1)/2)*gap,z:Math.floor(index/cols)*gap};
+  }
+
+  selectedCombatUnits() {
+    return this.selection.filter(entity => this.world.units.includes(entity) && entity.faction === 'player' && entity.type !== 'worker' && entity.alive !== false);
+  }
+
+  createArmySquad(name = '', unitsOverride = null) {
+    const units = (unitsOverride || this.selectedCombatUnits()).filter(unit => unit && unit.faction === 'player' && unit.type !== 'worker' && unit.alive !== false);
+    const id = `squad-${this.nextArmyGroupId++}`;
+    try {
+      const ordinal = [...this.armyGroups.values()].filter(group => group.level === 'squad').length + 1;
+      const group = createSquadGroup(this.armyGroups, { id, name: name.trim() || `Отделение ${ordinal}`, units, formation: this.formation, createdAt: this.elapsed });
+      this.armyGroupSelection.clear();
+      for (const unit of units) this.armyDraftSelection.delete(unit.id);
+      this.hud.toast(`${group.name}: ${units.length} бойцов.`);
+      this.hud.renderSelection(); this.hud.renderCommands(); return group;
+    } catch (error) { this.nextArmyGroupId--; this.hud.toast(error.message); return null; }
+  }
+
+  createArmyParentGroup(level, name = '') {
+    const requiredChild = level === 'company' ? 'squad' : 'company';
+    const childIds = [...this.armyGroupSelection].filter(id => this.armyGroups.get(id)?.level === requiredChild);
+    const id = `${level}-${this.nextArmyGroupId++}`;
+    try {
+      const ordinal = [...this.armyGroups.values()].filter(group => group.level === level).length + 1;
+      const group = createParentArmyGroup(this.armyGroups, { id, level, name: name.trim() || `${level === 'company' ? 'Рота' : 'Легион'} ${ordinal}`, childIds, formation: this.formation, createdAt: this.elapsed });
+      this.armyGroupSelection.clear(); this.hud.toast(`${group.name} создана. Подчинённых групп: ${childIds.length}.`);
+      this.hud.renderSelection(); this.hud.renderCommands(); return group;
+    } catch (error) { this.nextArmyGroupId--; this.hud.toast(error.message); return null; }
+  }
+
+  getArmyGroupUnitIds(groupId, visited = new Set()) { return collectGroupUnitIds(this.armyGroups, groupId, visited); }
+
+  selectArmyGroup(groupId) {
+    const group = this.armyGroups.get(groupId); if (!group) return;
+    const ids = new Set(this.getArmyGroupUnitIds(groupId));
+    const members = this.world.units.filter(unit => ids.has(unit.id) && unit.alive !== false);
+    if (members.length) { this.formation = group.formation || this.formation; this.select(members); this.focusSelection(); }
+    else this.hud.toast('В этой группе нет боеспособных юнитов.');
+  }
+
+  toggleArmyGroupMark(groupId) {
+    if (!this.armyGroups.has(groupId)) return;
+    if (this.armyGroupSelection.has(groupId)) this.armyGroupSelection.delete(groupId); else this.armyGroupSelection.add(groupId);
+    this.hud.renderCommands();
+  }
+
+  renameArmyGroup(groupId) {
+    const group = this.armyGroups.get(groupId); if (!group) return;
+    const value = window.prompt('Название подразделения', group.name);
+    if (typeof value === 'string' && value.trim()) { group.name = value.trim().slice(0, 36); this.hud.renderCommands(); this.hud.toast('Название подразделения изменено.'); }
+  }
+
+  disbandArmyGroup(groupId) {
+    const group = disbandArmyGroupRecord(this.armyGroups, groupId, this.world.units);
+    if (!group) return;
+    this.armyGroupSelection.delete(groupId);
+    this.hud.toast(`${group.name}: расформировано.`); this.hud.renderCommands(); this.hud.renderSelection();
+  }
+
+  cycleArmyGroupFormation(groupId) {
+    const group = this.armyGroups.get(groupId);
+    if (!group) return;
+    const modes = ['line', 'column', 'wedge', 'square'];
+    group.formation = modes[(modes.indexOf(group.formation || 'line') + 1) % modes.length];
+    this.formation = group.formation;
+    const pending = [group];
+    const visited = new Set();
+    while (pending.length) {
+      const current = pending.pop();
+      if (!current || visited.has(current.id)) continue;
+      visited.add(current.id);
+      if (current.level === 'squad') current.formation = group.formation;
+      else for (const childId of current.childIds || []) pending.push(this.armyGroups.get(childId));
+    }
+    const label = { line: 'линия', column: 'колонна', wedge: 'клин', square: 'каре' }[group.formation];
+    this.hud.toast(`${group.name}: построение «${label}».`);
+    this.hud.renderCommands();
+  }
+
+  addSelectedToArmyGroup(groupId) {
+    const units = this.selectedCombatUnits();
+    try {
+      const count = addUnitsToSquad(this.armyGroups, groupId, units);
+      this.hud.toast(`В отделение добавлено ${count} бойцов.`); this.hud.renderSelection(); this.hud.renderCommands();
+    } catch (error) { this.hud.toast(error.message); }
+  }
+
+  removeSelectedFromArmyGroups() {
+    const units = this.selectedCombatUnits();
+    let removed = 0;
+    for (const unit of units) {
+      if (!unit.squadId) continue;
+      if (detachUnitFromSquad(this.armyGroups, unit)) removed++;
+    }
+    this.hud.toast(`Из групп выведено: ${removed}.`); this.hud.renderCommands(); this.hud.renderSelection();
+  }
+
+  toggleArmyPanel(force = null) {
+    this.armyPanelOpen = force == null ? !this.armyPanelOpen : Boolean(force);
+    const overlay = document.getElementById('army-manager-overlay');
+    overlay?.classList.toggle('hidden', !this.armyPanelOpen);
+    overlay?.setAttribute('aria-hidden', String(!this.armyPanelOpen));
+    if (this.armyPanelOpen) {
+      this.hud.renderCommands();
+      this.hud.renderArmyRoster();
+    }
+    this.hud.setStatus(this.armyPanelOpen ? 'Штаб армии открыт.' : 'Штаб армии закрыт.');
+  }
+
+  toggleArmyDraftUnit(unitId) {
+    const unit = this.world.units.find(item => String(item.id) === String(unitId) && item.faction === 'player' && item.type !== 'worker' && item.alive !== false);
+    if (!unit) return;
+    if (this.armyDraftSelection.has(unit.id)) this.armyDraftSelection.delete(unit.id);
+    else this.armyDraftSelection.add(unit.id);
+    this.hud.renderArmyRoster();
+  }
+
+  selectArmyDraftUnits() {
+    const units = this.world.units.filter(unit => this.armyDraftSelection.has(unit.id) && unit.faction === 'player' && unit.type !== 'worker' && unit.alive !== false);
+    this.select(units);
+    this.hud.toast(`Выбрано бойцов: ${units.length}.`);
+    return units;
+  }
+
+  createArmySquadFromDraft() {
+    const units = this.world.units.filter(unit => this.armyDraftSelection.has(unit.id) && unit.faction === 'player' && unit.type !== 'worker' && unit.alive !== false);
+    if (!units.length) { this.hud.toast('Сначала отметьте бойцов в списке.'); return null; }
+    return this.createArmySquad('', units);
+  }
+
+  selectUnitScope(unitId, scope = 'unit') {
+    const unit = this.world.units.find(item => String(item.id) === String(unitId) && item.alive !== false);
+    if (!unit) return;
+    if (scope === 'unit') { this.select([unit]); return; }
+    const group = findUnitGroupAtLevel(this.armyGroups, unit, scope);
+    if (group) this.selectArmyGroup(group.id);
+    else this.hud.toast(`У бойца нет группы уровня «${({squad:'отделение',company:'рота',legion:'легион'})[scope] || scope}».`);
   }
 
   saveControlGroup(number,additive=false){
@@ -319,7 +576,7 @@ export class Game {
     const members=ids.map(id=>this.world.units.find(u=>u.id===id&&u.alive)).filter(Boolean);
     if(members.length)this.select(members);else this.hud.toast(`Группа ${number} пуста.`);
   }
-  cycleFormation(){const modes=['line','column','wedge','square'];this.formation=modes[(modes.indexOf(this.formation)+1)%modes.length];this.hud.toast(`Построение: ${{line:'линия',column:'колонна',wedge:'клин',square:'каре'}[this.formation]}.`);this.hud.renderCommands();}
+  cycleFormation(){const modes=['line','column','wedge','square'];this.formation=modes[(modes.indexOf(this.formation)+1)%modes.length];for(const unit of this.selectedCombatUnits()){const squad=this.armyGroups.get(unit.squadId);if(squad)squad.formation=this.formation;}this.hud.toast(`Построение: ${{line:'линия',column:'колонна',wedge:'клин',square:'каре'}[this.formation]}.`);this.hud.renderCommands();}
   cycleStance(){const modes=['defensive','aggressive','passive'];this.stance=modes[(modes.indexOf(this.stance)+1)%modes.length];this.hud.toast(`Тактика: ${{defensive:'оборона',aggressive:'агрессивная',passive:'пассивная'}[this.stance]}.`);this.hud.renderCommands();}
 
   promoteSelectedOfficer(){
@@ -356,17 +613,36 @@ export class Game {
     const def = UNITS[attacker.type];
     const multiplier=attacker.faction==='enemy'?(this.world.getAIState(attacker.factionId).profile?.damage||1):1;
     const underCommand=this.world.units.some(unit=>unit.factionId===attacker.factionId&&unit.isOfficer&&Math.hypot(unit.x-attacker.x,unit.z-attacker.z)<13);
-    const damage=def.damage*multiplier*(underCommand?1.08:1);
-    if (def.range > 3) this.world.spawnProjectile(attacker, target, damage, attacker.faction);
+    const bonuses = this.getResearchBonuses(attacker.factionId);
+    const morale = moraleDamageMultiplier(attacker.morale ?? 100);
+    const armor = (this.getResearchBonuses(target.factionId).armor || 0) + Math.max(0, Number(target.armor) || 0);
+    const roleBonus = def.role === 'melee' ? (bonuses.meleeDamage || 0) : 0;
+    const siegeBonus = def.role === 'siege' ? (bonuses.siegeDamage || 0) : 0;
+    const attackerHeight = this.terrain.getHeight(attacker.x, attacker.z);
+    const targetHeight = this.terrain.getHeight(target.x, target.z);
+    const terrainContext = { mountain: attackerHeight > 8 && attackerHeight > targetHeight + 1.5, forest: this.world.resources.some(node => node.kind === 'wood' && Math.hypot(node.x-attacker.x,node.z-attacker.z) < 12) };
+    const factionDamage = getFactionUnitDamageBonus(attacker.factionKey, attacker.type, target, terrainContext);
+    const armorBonus = getFactionMechanic(target.factionKey, target.type === 'wall' || target.type === 'gate' ? 'wallHp' : 'heavyArmor');
+    const damage=def.damage*multiplier*(underCommand?1.08:1)*morale*(1+(bonuses.damage||0)+roleBonus+siegeBonus+factionDamage)*(1-Math.min(.55,armor+armorBonus));
+    if (def.range > 3) this.world.spawnProjectile(attacker, target, damage, attacker.faction, attacker.factionId);
     else { this.world.spawnImpact(target.x, target.z, attacker.faction); this.applyDamage(target, damage, attacker); }
   }
 
   applyDamage(target, damage, attacker) {
     target.hp -= damage;
+    if (this.world.buildings.includes(target)) target.condition = target.burning ? 'burning' : (target.hp < target.maxHp * .62 ? 'damaged' : 'normal');
     this.world.updateHealth(target);
     if (target.hp <= 0) {
       const wasUnit = this.world.units.includes(target);
       if (wasUnit) {
+        if (attacker?.faction === 'player' && target.faction !== 'player' && Math.random() < captureChance(target, this.playerFaction)) {
+          this.prisoners.push({ id: `prisoner-${target.id}`, name: target.name || UNITS[target.type]?.name || 'Пленный', type: target.type, factionId: target.factionId, hp: Math.max(1, target.hp + damage), morale: target.morale ?? 25, capturedAt: this.elapsed });
+          this.hud?.toast(`${target.name || UNITS[target.type]?.name || 'Боец'} взят в плен.`);
+        }
+        if (attacker && attacker.factionId && attacker.factionId !== target.factionId) attacker.experience = Math.min(100, (attacker.experience || 0) + 2.5);
+        const collapsedGroups = handleArmyCommanderLoss(this.armyGroups, target, this.world.units);
+        if (target.squadId) { const squad = this.armyGroups.get(target.squadId); if (squad) { squad.unitIds = squad.unitIds.filter(id => id !== target.id); if (squad.commanderId === target.id) squad.commanderId = null; if (!squad.unitIds.length) this.disbandArmyGroup(squad.id); } }
+        if (collapsedGroups.length) this.hud?.toast(`Командир выбыл: расформировано подразделений ${collapsedGroups.map(group => group.name).join(', ')}.`);
         if (target.faction !== 'player' && attacker?.faction === 'player') {
           const hour = this.clockHour();
           this.achievements.record('enemyUnitDefeated', { isNight: hour < 5.7 || hour > 19.1 }, this.achievementContext());
@@ -375,7 +651,11 @@ export class Game {
         this.selection = this.selection.filter(e => e !== target);
       } else if (this.world.buildings.includes(target)) {
         const isTown = target.type === 'town', isPlayer = target.faction === 'player';
-        if (!isPlayer && attacker?.faction === 'player') this.achievements.record('enemyBuildingDestroyed', { type: target.type }, this.achievementContext());
+        if (!isPlayer && attacker?.faction === 'player') {
+          this.achievements.record('enemyBuildingDestroyed', { type: target.type }, this.achievementContext());
+          const loot = this.world.getAIStock(target.factionId);
+          for (const key of ['food','wood','stone','gold']) { const amount = Math.floor(Math.max(0, loot[key] || 0) * .04); this.resources[key] = (this.resources[key] || 0) + amount; loot[key] = Math.max(0, (loot[key] || 0) - amount); }
+        }
         this.world.disposeBuilding(target);
         if (this.config.observerMode && isTown) {
           const survivingTowns = this.world.buildings.filter(b => b.type === 'town' && b.faction === 'enemy');
@@ -420,27 +700,34 @@ export class Game {
       const dir = targetPos.clone().sub(p.mesh.position), dist = dir.length();
       if (dist < .72) {
         this.world.spawnImpact(p.target.x, p.target.z, p.faction);
-        this.applyDamage(p.target, p.damage, { faction: p.faction });
+        this.applyDamage(p.target, p.damage, { faction: p.faction, factionId: p.factionId });
         this.scene.remove(p.mesh); this.world.projectiles = this.world.projectiles.filter(x => x !== p);
       } else p.mesh.position.add(dir.normalize().multiplyScalar(p.speed * dt));
     }
   }
 
-  isHostile(left, right) { return areFactionsHostile(left, right); }
+  isHostile(left, right) {
+    const leftId = typeof left === 'string' ? left : left?.factionId || (left?.faction === 'player' ? this.playerFaction : left?.faction);
+    const rightId = typeof right === 'string' ? right : right?.factionId || (right?.faction === 'player' ? this.playerFaction : right?.faction);
+    if (leftId && rightId && this.diplomacy) return areDiplomaticEnemies(this.diplomacy, leftId, rightId);
+    return areFactionsHostile(left, right);
+  }
 
   findHostileFor(unit, radius, includeBuildings = false) {
     const candidates = this.nearbyUnits(unit.x, unit.z, radius).filter(x => this.isHostile(unit, x) && x.alive);
-    if (includeBuildings) candidates.push(...this.world.buildings.filter(x => this.isHostile(unit, x) && x.hp > 0));
-    const inRange = candidates.map(e => ({ e, d: Math.hypot(e.x - unit.x, e.z - unit.z) }))
-      .filter(x => x.d <= radius)
-      .sort((a, b) => {
-        const priority = e => this.world.buildings.includes(e) ? 8 : e.type === 'archer' ? -2.5 : e.type === 'worker' ? 2 : 0;
-        return (a.d + priority(a.e)) - (b.d + priority(b.e));
-      });
+    if (includeBuildings) candidates.push(...this.nearbyBuildings(unit.x, unit.z, radius).filter(x => this.isHostile(unit, x) && x.hp > 0));
+    const inRange = candidates.map(entity => ({
+      e: entity,
+      d: Math.hypot(entity.x - unit.x, entity.z - unit.z),
+      score: scoreCombatTarget(unit, entity, Math.hypot(entity.x - unit.x, entity.z - unit.z), this.world.buildings.includes(entity))
+    }))
+      .filter(entry => entry.d <= radius)
+      .sort((a, b) => a.score - b.score);
     return inRange[0]?.e || null;
   }
 
   playerAutoDefend(u) {
+    if (['medic','monk','musician'].includes(u.type)) return;
     if (u.type === 'worker' || !['idle','patrol'].includes(u.order.type) || this.stance === 'passive') return;
     const radius=this.stance==='aggressive'?16:8.5;
     const threat=this.findHostileFor(u,radius,false);
@@ -448,32 +735,103 @@ export class Game {
   }
 
   enemyThink(u) {
-    const order = u.order;
-    if (order.type === 'attack' && this.entityAlive(order.target)) return;
-    if (order.type === 'attackMove') {
-      if (!this.entityAlive(order.target)) {
-        const target = this.findHostileFor(u, u.type === 'archer' ? 17 : 12, true);
-        if (target) order.target = target;
-        else order.target = null;
+    if (['medic','monk','musician'].includes(u.type)) { u.order = u.order?.type === 'move' ? u.order : { type: 'idle' }; return; }
+    const order = u.order || { type: 'idle' };
+    const aiState = this.world.getAIState(u.factionId);
+    const profile = aiState.profile || getAIDifficulty(u.aiDifficulty);
+    const personality = aiState.personality || 'balanced';
+
+    // Detect blocked movement and invalidate stale routes before a unit gets stuck forever.
+    const last = u._aiSample || { x: u.x, z: u.z, at: this.elapsed };
+    const sampleDt = Math.max(.05, this.elapsed - last.at);
+    const moved = Math.hypot(u.x - last.x, u.z - last.z);
+    const destinationDistance = isMovementOrder(order.type) && Number.isFinite(order.x) && Number.isFinite(order.z)
+      ? Math.hypot(order.x - u.x, order.z - u.z) : 0;
+    if (isMovementOrder(order.type) && destinationDistance > 6 && moved < .24) u._aiStuckTime = (u._aiStuckTime || 0) + sampleDt;
+    else u._aiStuckTime = Math.max(0, (u._aiStuckTime || 0) - sampleDt * 2.2);
+    u._aiSample = { x: u.x, z: u.z, at: this.elapsed };
+
+    if (order.type === 'attack' && this.entityAlive(order.target) && this.isHostile(u, order.target)) {
+      // Local combat is sticky enough to finish a fight, but not so sticky that a
+      // unit keeps chasing a target that has dragged it far outside its sector.
+      const targetDistance = Math.hypot(order.target.x - u.x, order.target.z - u.z);
+      if (targetDistance < 92 && (u._aiStuckTime || 0) < 4.5) return;
+      u.order = order.resumeOrder || { type: 'idle' };
+    } else if (order.type === 'attack') {
+      u.order = order.resumeOrder || { type: 'idle' };
+    }
+
+    if (u._aiStuckTime > 3.2) {
+      u._navPath = null;
+      u._navPathIndex = 0;
+      u._navBlocked = 1.2;
+      u._lastPathQueryAt = 0;
+      if (u.order.type === 'attackMove') {
+        const nearbyTarget = this.findHostileFor(u, 28, true);
+        if (nearbyTarget) u.order.target = nearbyTarget;
+        else {
+          const alternative = this.nearestHostileTown(u, personality);
+          if (alternative) {
+            u.order.x = alternative.x;
+            u.order.z = alternative.z;
+            u.order.target = null;
+            aiState.targetFactionId = alternative.factionId;
+            aiState.targetTownId = alternative.id;
+          } else u.order = { type: 'idle' };
+        }
+      } else if (u.order.type === 'move') {
+        const alternate = this.terrain.nearestWalkable(u.order.x, u.order.z);
+        u.order.x = alternate.x;
+        u.order.z = alternate.z;
       }
+      u._aiStuckTime = 0;
+    }
+
+    const currentOrder = u.order || { type: 'idle' };
+    if (currentOrder.type === 'attackMove') {
+      if (this.entityAlive(currentOrder.target) && this.isHostile(u, currentOrder.target)) return;
+      currentOrder.target = null;
+      const scanRange = u.type === 'archer' || u.type === 'crossbowman' || u.type === 'horseArcher' ? 26 : 19;
+      const acquired = this.findHostileFor(u, scanRange, true);
+      if (acquired) currentOrder.target = acquired;
+      // Keep moving toward the strategic objective when there is no local contact.
       return;
     }
-    const aiState=this.world.getAIState(u.factionId);
-    const profile=aiState.profile||getAIDifficulty(u.aiDifficulty);
-    const threatRange = (u.aiRole === 'raider' ? 16 : (u.type === 'archer' ? 13 : 10)) * (profile.attackRange/10);
-    const threat = this.findHostileFor(u, threatRange, false);
-    if (threat) { u.order = { type: 'attack', target: threat }; return; }
-    if (u.aiRole === 'raider' && order.type === 'idle') {
-      const town = this.nearestHostileTown(u);
-      if (town) u.order = { type: 'attackMove', x: town.x, z: town.z, target: null };
-    } else if (u.aiRole === 'guard' && order.type === 'idle') {
-      const home = u.homeBase || this.world.enemyStart;
-      if (Math.hypot(u.x - home.x, u.z - home.z) > 28) u.order = { type: 'move', x: home.x, z: home.z };
+
+    const threatRange = (u.aiRole === 'raider' ? 21 : (u.type === 'archer' || u.type === 'crossbowman' ? 16 : 13)) * (profile.attackRange / 10);
+    const threat = this.findHostileFor(u, threatRange, true);
+    if (threat) {
+      u.order = { type: 'attack', target: threat, resumeOrder: ['move','patrol'].includes(currentOrder.type) ? { ...currentOrder } : null };
+      return;
+    }
+
+    if (u.aiRole === 'alliedSupport') {
+      if ((u.supportUntil || 0) <= this.elapsed) {
+        u.aiRole = 'guard'; u.supportDestination = null;
+        const homePoint = u.homeBase || this.world.startByFaction.get(u.factionId);
+        if (homePoint) u.order = { type: 'move', x: homePoint.x, z: homePoint.z }; else u.order = { type: 'idle' };
+        return;
+      }
+      const destination = u.supportDestination;
+      if (destination && Math.hypot(destination.x - u.x, destination.z - u.z) > 5) {
+        if (u.order.type !== 'move') u.order = { type: 'move', x: destination.x, z: destination.z };
+      } else u.order = { type: 'hold' };
+      return;
+    }
+    const home = u.homeBase || this.world.startByFaction.get(u.factionId) || this.world.enemyStart;
+    if (u.aiRole === 'raider' && currentOrder.type === 'idle') {
+      const targetTown = this.nearestHostileTown(u, personality);
+      if (targetTown) u.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null };
+    } else if (u.aiRole !== 'raider' && currentOrder.type === 'idle' && home
+      && Math.hypot(u.x - home.x, u.z - home.z) > 46) {
+      u.order = { type: 'move', x: home.x, z: home.z };
     }
   }
 
-  nearestHostileTown(entity) {
-    return findNearestHostileTown(entity, entity.factionId, this.world.buildings);
+  nearestHostileTown(entity, personality = 'balanced') {
+    const origin = entity?.homeBase || entity;
+    const candidates = this.world.buildings.filter(building => building.type === 'town' && building.hp > 0 && building.factionId !== entity.factionId);
+    return chooseStrategicTown(origin, entity.factionId, candidates, this.world.buildings, this.world.units, personality);
   }
 
   findAIBuildSpot(town, type, factionId) {
@@ -495,92 +853,299 @@ export class Game {
   }
 
   strategyTick() {
+    const allUnits = this.world.units;
+    const allBuildings = this.world.buildings;
+    const unitsByFaction = new Map();
+    const buildingsByFaction = new Map();
+    for (const unit of allUnits) {
+      if (!unit.alive || !unit.factionId) continue;
+      if (!unitsByFaction.has(unit.factionId)) unitsByFaction.set(unit.factionId, []);
+      unitsByFaction.get(unit.factionId).push(unit);
+    }
+    for (const building of allBuildings) {
+      if (!building.factionId) continue;
+      if (!buildingsByFaction.has(building.factionId)) buildingsByFaction.set(building.factionId, []);
+      buildingsByFaction.get(building.factionId).push(building);
+    }
+
     for (const ai of this.world.aiByFaction.values()) {
-      const factionId = ai.factionId;
-      const profile = ai.profile || getAIDifficulty(ai.difficulty);
-      const ownUnits = this.world.units.filter(u => u.faction === 'enemy' && u.factionId === factionId && u.alive);
-      const ownWorkers = ownUnits.filter(u => u.type === 'worker').length;
-      const ownCombat = ownUnits.length - ownWorkers;
-      const ownBuildings = this.world.buildings.filter(b => b.faction === 'enemy' && b.factionId === factionId);
-      const barracks = ownBuildings.filter(b => b.type === 'barracks' && b.complete);
-      const queued = ownBuildings.reduce((sum, b) => sum + b.queue.length, 0);
-      const stock = ai.stock;
-
-      // Separate bot economies prevent one opponent from borrowing another's budget.
-      stock.food += .58 * profile.income;
-      stock.wood += .34 * profile.income;
-      stock.stone += .13 * profile.income;
-      stock.gold += .065 * profile.income;
-
-      const armyLimit = profile.unitCap;
-      if (barracks.length && ownCombat + queued < armyLimit) {
-        const rotation = ai.waveNumber % 4;
-        const type = rotation === 0 ? 'swordsman' : rotation === 1 ? 'archer' : rotation === 2 ? 'spearman' : 'militia';
-        const cost = UNITS[type].cost;
-        if (spendStock(stock, cost)) {
-          const producer = barracks[ai.waveNumber % barracks.length];
-          const trainTime = Math.max(5, (UNITS[type].trainTime || 10) * profile.recruitFactor);
-          producer.queue.push({ type, left: trainTime, total: trainTime });
-          ai.waveNumber++;
+      try {
+        const factionId = ai.factionId;
+        const profile = ai.profile || getAIDifficulty(ai.difficulty);
+        const personality = ai.personality || { id: 'balanced', aggression: 1, economy: 1, reserve: .24, attackTempo: 1, workerBias: 1 };
+        const ownUnits = unitsByFaction.get(factionId) || [];
+        const ownBuildings = buildingsByFaction.get(factionId) || [];
+        const ownWorkers = ownUnits.filter(unit => unit.type === 'worker');
+        const ownCombat = ownUnits.filter(unit => unit.type !== 'worker');
+        const town = ownBuildings.find(building => building.type === 'town' && building.hp > 0);
+        if (!town) { ai.phase = 'eliminated'; continue; }
+        if (!town.specialization || town.specialization === 'balanced') {
+          town.specialization = personality.id === 'economist' ? 'trade' : personality.id === 'defender' ? 'military' : personality.id === 'aggressor' ? 'military' : personality.id === 'opportunist' ? 'mining' : 'agriculture';
         }
-      }
+        const barracks = ownBuildings.filter(building => building.type === 'barracks' && building.complete);
+        const archery = ownBuildings.find(building => building.type === 'archery' && building.complete);
+        const stable = ownBuildings.find(building => (building.type === 'stable' || building.type === 'cavalry') && building.complete);
+        const smithy = ownBuildings.find(building => building.type === 'smithy' && building.complete);
+        const workshop = ownBuildings.find(building => building.type === 'workshop' && building.complete);
+        const temple = ownBuildings.find(building => building.type === 'temple' && building.complete);
+        const infirmary = ownBuildings.find(building => building.type === 'infirmary' && building.complete);
+        const inProgressBuildings = ownBuildings.filter(building => !building.complete);
+        const queuedBuildings = inProgressBuildings.length;
+        const queuedUnits = ownBuildings.flatMap(building => building.queue.map(item => item.type));
+        const stock = ai.stock;
+        const combat = ownCombat.length;
+        const queuedCount = queuedUnits.length;
 
-      const desiredWorkers = profile.unitCap >= 20 ? 5 : profile.unitCap >= 15 ? 4 : 3;
-      const town = ownBuildings.find(b => b.type === 'town');
-      if (ownWorkers < desiredWorkers && stock.food >= 35 && town) {
-        stock.food -= 35;
-        this.world.createUnit('worker', town.x + 7, town.z + 7, 'enemy', factionId);
-      }
-      // Give newly recruited idle villagers a nearby resource job rather than
-      // leaving them standing at the town centre.
-      const idleWorker = ownUnits.find(unit => unit.type === 'worker' && unit.order?.type === 'idle');
-      if (idleWorker && town) {
-        const wanted = stock.stone < 75 ? 'stone' : stock.gold < 40 ? 'gold' : stock.wood < 125 ? 'wood' : 'food';
-        const node = this.world.resources
-          .filter(resource => resource.kind === wanted && resource.amount > 0 && Math.hypot(resource.x - town.x, resource.z - town.z) < 115)
-          .sort((a, b) => Math.hypot(a.x - town.x, a.z - town.z) - Math.hypot(b.x - town.x, b.z - town.z))[0];
-        if (node) idleWorker.order = { type: 'gather', target: node };
-      }
+        // Independent resource ledgers; passive trickle is intentionally small so workers matter.
+        stock.food += .18 * profile.income * personality.economy;
+        stock.wood += .10 * profile.income * personality.economy;
+        stock.stone += .055 * profile.income * personality.economy;
+        stock.gold += .025 * profile.income * personality.economy;
+        stock.iron = (stock.iron || 0) + .008 * profile.income;
+        stock.coal = (stock.coal || 0) + .004 * profile.income;
+        const instituteCount = ownBuildings.filter(building => building.type === 'institute' && building.complete).length;
+        const researchState = this.researchStates.get(factionId);
+        if (researchState && researchState.active.length < instituteCount) {
+          const techId = chooseAIResearch(researchState, stock, instituteCount, personality.id === 'economist' ? ['improvedPlough','forestry','quarrying','logistics'] : personality.id === 'tactician' || personality.id === 'aggressor' ? ['tactics','metallurgy','siegeCraft','logistics'] : ['forestry','improvedPlough','logistics','tactics']);
+          if (techId) { const started = startTechnologyResearch(researchState, techId, stock, instituteCount); if (started.ok) { const task = researchState.active.at(-1); task.duration *= 1 - getFactionMechanic(ai.factionKey, 'researchSpeed'); } }
+        }
 
-      // In spectator mode AI factions visibly develop their settlements as well
-      // as recruiting armies, making the simulation less static to observe.
-      if (this.config.observerMode && town) {
-        ai.buildTimer = (ai.buildTimer ?? 45) - 1;
-        const inProgress = ownBuildings.some(b => !b.complete);
-        if (ai.buildTimer <= 0 && !inProgress) {
-          const has = type => ownBuildings.some(b => b.type === type);
-          const houses = ownBuildings.filter(b => b.type === 'house').length;
-          const buildType = !has('archery') ? 'archery'
-            : !has('smithy') ? 'smithy'
-            : houses < 2 ? 'house'
-            : !has('stable') && (ai.waveNumber > 8) ? 'stable'
-            : !has('tower') ? 'tower'
-            : null;
-          const cost = buildType ? BUILDINGS[buildType]?.cost : null;
+        // Recruit one planned unit at a time. Composition reacts to enemy cavalry/heavy/ranged units.
+        ai.recruitTimer = (ai.recruitTimer ?? 0) - 1;
+        const armyLimit = profile.unitCap;
+        if (barracks.length && combat + queuedCount < armyLimit && ai.recruitTimer <= 0) {
+          const hostileUnits = allUnits.filter(unit => unit.alive && unit.type !== 'worker' && this.isHostile({ faction: 'enemy', factionId }, unit));
+          const type = chooseRecruitment({
+            ownUnits: ownCombat,
+            enemyUnits: hostileUnits,
+            queuedTypes: queuedUnits,
+            stock,
+            available: { archery: !!archery, stable: !!stable, smithy: !!smithy, workshop: !!workshop, temple: !!temple, infirmary: !!infirmary },
+            factionKey: ai.factionKey
+          });
+          if (type && spendStock(stock, getFactionAdjustedCost(ai.factionKey, UNITS[type].cost, 'unit', type))) {
+            const producer = ['archer','crossbowman'].includes(type) && archery ? archery
+              : ['lightCavalry','heavyCavalry','horseArcher'].includes(type) && stable ? stable
+              : type === 'catapult' && workshop ? workshop
+              : type === 'musician' && temple ? temple
+              : type === 'medic' && infirmary ? infirmary
+              : barracks[(ai.waveNumber || 0) % barracks.length];
+            const trainTime = Math.max(5, (UNITS[type].trainTime || 10) * profile.recruitFactor);
+            if (producer.queue.length < 4) {
+              producer.queue.push({ type, left: trainTime, total: trainTime });
+              ai.waveNumber = (ai.waveNumber || 0) + 1;
+            }
+          }
+          ai.recruitTimer = Math.max(2.5, 4.2 * profile.recruitFactor);
+        }
+
+        // Expand the population deliberately, constrained by housing and food reserves.
+        const houses = ownBuildings.filter(building => building.type === 'house').length;
+        const populationCap = 15 + houses * 6;
+        const desiredWorkers = Math.min(Math.max(12, Math.round((14 + houses * 1.35) * personality.workerBias)), Math.max(12, profile.unitCap * .34), populationCap - 2);
+        ai.workerTimer = (ai.workerTimer ?? 0) - 1;
+        if (ownWorkers.length < desiredWorkers && ownWorkers.length < populationCap && stock.food >= 68 && ai.workerTimer <= 0) {
+          stock.food -= 35;
+          const worker = this.world.createUnit('worker', town.x + 7 + (ownWorkers.length % 3) * 1.8, town.z + 7 + (ownWorkers.length % 4) * 1.8, 'enemy', factionId);
+          worker.order = { type: 'idle' };
+          ownUnits.push(worker);
+          ai.workerTimer = 8 + Math.max(0, ownWorkers.length - 12) * .28;
+        }
+
+        // Reassign idle or exhausted workers according to live shortages and job quotas.
+        this.assignAIWorkerJobs(ai, town, ownUnits, ownBuildings, stock);
+
+        // Adaptive settlement plan: food, housing, and extraction come before prestige buildings.
+        const pendingTypes = inProgressBuildings.map(building => building.type);
+        ai.buildTimer = (ai.buildTimer ?? 20) - 1;
+        if (ai.buildTimer <= 0 && queuedBuildings < 3) {
+          const buildType = chooseAIBuilding({
+            buildings: ownBuildings,
+            workers: ownWorkers.length,
+            combat,
+            stock,
+            queued: queuedBuildings,
+            inProgressTypes: pendingTypes,
+            personality,
+            waterAccess: this.hasWaterAccess(town.x, town.z, 100),
+            medicineNeed: ownUnits.some(unit => unit.sick),
+            factionKey: ai.factionKey
+          });
+          const cost = buildType ? getFactionAdjustedCost(ai.factionKey, BUILDINGS[buildType]?.cost, 'building') : null;
           if (buildType && cost && canAffordStock(stock, cost)) {
             const spot = this.findAIBuildSpot(town, buildType, factionId);
-            if (spot) {
-              spendStock(stock, cost);
-              this.world.createBuilding(buildType, spot.x, spot.z, 'enemy', false, factionId);
-              ai.buildTimer = buildType === 'house' ? 58 : 82;
-            } else ai.buildTimer = 25;
-          } else ai.buildTimer = 24;
+            if (spot && spendStock(stock, cost)) {
+              const newBuilding = this.world.createBuilding(buildType, spot.x, spot.z, 'enemy', false, factionId);
+              const builderCount = ['house','farm','livestock','storehouse'].includes(buildType) ? 1 : 2;
+              const builders = ownUnits.filter(unit => unit.type === 'worker' && unit.alive && unit.order?.type !== 'build')
+                .sort((a, b) => Math.hypot(a.x-newBuilding.x,a.z-newBuilding.z)-Math.hypot(b.x-newBuilding.x,b.z-newBuilding.z))
+                .slice(0, builderCount);
+              for (const builder of builders) builder.order = { type: 'build', target: newBuilding };
+              ai.buildTimer = ['house','farm','livestock'].includes(buildType) ? 18 : 28;
+            } else ai.buildTimer = 12;
+          } else ai.buildTimer = 13;
         }
-      }
 
-      ai.waveTimer -= 1;
-      const minForce = ai.difficulty === 'easy' ? 5 : ai.difficulty === 'expert' ? 4 : 6;
-      const targetTown = town ? this.nearestHostileTown(town) : null;
-      if (ai.waveTimer <= 0 && ownCombat >= minForce && targetTown) {
-        const force = ownUnits.filter(u => u.type !== 'worker' && u.aiRole !== 'raider');
-        for (const u of force) {
-          u.aiRole = 'raider';
-          u.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null };
+        // The smithy re-equips a small number of veterans; armour adds protection but no speed penalty.
+        ai.armoryTimer = (ai.armoryTimer ?? 46) - 1;
+        if (smithy && ai.armoryTimer <= 0) {
+          const candidate = ownCombat.filter(unit => (unit.armorTier || 'clothing') === 'clothing' && unit.experience >= 4).sort((a,b)=>(b.experience||0)-(a.experience||0))[0];
+          if (candidate && (stock.leather || 0) >= 8 && (stock.gold || 0) >= 3) {
+            stock.leather -= 8; stock.gold -= 3; candidate.armorTier = 'leather'; candidate.armor = ARMOR_TIERS.leather.armor;
+          }
+          ai.armoryTimer = 36;
         }
-        ai.waveTimer = profile.waveSeconds;
-        ai.lastOrder = this.elapsed;
-        if (force.length && !this.config.observerMode) this.hud.toast(`${FACTIONS[factionId]?.name || 'Противник'} выступает в поход.`);
+
+        // AI periodically upgrades core structures to stone when the economy can support it.
+        ai.upgradeTimer = (ai.upgradeTimer ?? 38) - 1;
+        if (ai.upgradeTimer <= 0 && (stock.wood || 0) >= 170 && (stock.stone || 0) >= 150 && (stock.gold || 0) >= 35) {
+          const upgradeTarget = ownBuildings.find(building => ['house', 'storehouse', 'market', 'barracks'].includes(building.type)
+            && building.complete && !building.upgraded && !building.upgrade);
+          const builder = ownWorkers.find(worker => ['idle', 'farm', 'gather'].includes(worker.order?.type));
+          if (upgradeTarget && builder) {
+            stock.wood -= 45; stock.stone -= 55; stock.gold -= 14;
+            upgradeTarget.upgrade = { left: 24, total: 24, progress: 0 };
+            builder.order = { type: 'upgrade', target: upgradeTarget };
+          }
+          ai.upgradeTimer = 52;
+        }
+
+        // Threat response: nearest reserve troops intercept raiders before the capital is surrounded.
+        const hostileNearHome = allUnits.filter(unit => unit.alive && unit.type !== 'worker'
+          && this.isHostile({ faction: 'enemy', factionId }, unit)
+          && Math.hypot(unit.x - town.x, unit.z - town.z) < 105);
+        if (hostileNearHome.length) {
+          ai.phase = 'defend';
+          ai.lastThreatAt = this.elapsed;
+          const nearestThreat = hostileNearHome.sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))[0];
+          const responders = [...ownCombat].sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))
+            .slice(0, Math.min(ownCombat.length, Math.max(4, Math.ceil(hostileNearHome.length * 1.35))));
+          for (const unit of responders) {
+            if (unit.order?.type === 'attack' && this.entityAlive(unit.order.target) && this.isHostile(unit, unit.order.target)) continue;
+            unit.aiRole = 'guard';
+            unit.order = { type: 'attack', target: nearestThreat, resumeOrder: { type: 'idle' } };
+          }
+        } else if (ai.phase === 'defend' && this.elapsed - (ai.lastThreatAt || 0) > 8) {
+          ai.phase = 'muster';
+          for (const unit of ownCombat) {
+            if (unit.order?.type === 'attack' && !this.entityAlive(unit.order.target)) unit.order = { type: 'idle' };
+          }
+        }
+
+        // Choose targets by distance, garrison strength, fortifications and whether an enemy
+        // capital is already under pressure. Keep the current living objective to avoid indecision.
+        const previousTargetTownId = ai.targetTownId;
+        const hostileTowns = allBuildings.filter(building => building.type === 'town' && building.hp > 0 && this.isHostile({ faction: 'enemy', factionId }, building));
+        let targetTown = hostileTowns.find(building => building.id === ai.targetTownId) || null;
+        if (!targetTown) targetTown = chooseStrategicTown(town, factionId, hostileTowns, allBuildings, allUnits, personality);
+        if (targetTown) {
+          ai.targetTownId = targetTown.id;
+          ai.targetFactionId = targetTown.factionId;
+        }
+        if (targetTown && previousTargetTownId && previousTargetTownId !== targetTown.id) {
+          for (const unit of ownCombat) {
+            if (unit.aiRole === 'raider' && unit.order?.type === 'attackMove') {
+              unit.order.x = targetTown.x; unit.order.z = targetTown.z; unit.order.target = null; unit.order.objectiveId = targetTown.id;
+              unit._navPath = null; unit._navPathIndex = 0;
+            }
+          }
+        }
+
+        const reserveCount = Math.min(combat, Math.ceil(combat * personality.reserve));
+        const sortedHome = [...ownCombat].sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z));
+        const reserveUnits = new Set(sortedHome.slice(0, reserveCount));
+        const raiders = ownCombat.filter(unit => unit.aiRole === 'raider' && unit.order?.type === 'attackMove');
+        const minForce = ai.difficulty === 'easy' ? 6 : ai.difficulty === 'expert' ? 5 : 7;
+        ai.waveTimer -= 1;
+
+        // If a raid has completed or its target was destroyed, pull surviving raiders back to muster.
+        const targetStillAlive = targetTown && targetTown.hp > 0;
+        if (!targetStillAlive && raiders.length) {
+          for (const unit of raiders) {
+            unit.aiRole = 'guard';
+            unit.order = { type: 'move', x: town.x, z: town.z };
+          }
+          ai.phase = 'muster';
+        }
+
+        if (ai.phase !== 'defend' && shouldLaunchAttack({
+          combat: combat,
+          reserve: reserveCount,
+          waveTimer: ai.waveTimer,
+          targetAvailable: !!targetTown,
+          trainingMode: this.config.trainingMode,
+          personality,
+          minForce
+        })) {
+          // Select the expedition force, preserve a local garrison, and give every soldier
+          // the same strategic objective. Individual units acquire nearby targets on the way.
+          const force = ownCombat.filter(unit => !reserveUnits.has(unit) && unit.type !== 'worker');
+          for (const unit of force) {
+            unit.aiRole = 'raider';
+            unit.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null, objectiveId: targetTown.id };
+            unit._navPath = null;
+            unit._aiStuckTime = 0;
+          }
+          if (force.length) {
+            ai.phase = 'attack';
+            ai.waveTimer = profile.waveSeconds * personality.attackTempo;
+            ai.lastOrder = this.elapsed;
+            ai.lastWaveSize = force.length;
+          }
+        } else if (ai.phase !== 'defend' && !raiders.length) {
+          ai.phase = 'muster';
+        }
+      } catch (error) {
+        console.warn(`AI ${ai.factionId} strategy recovered:`, error);
       }
+    }
+  }
+
+  assignAIWorkerJobs(ai, town, ownUnits, ownBuildings, stock) {
+    const workers = ownUnits.filter(unit => unit.type === 'worker' && unit.alive);
+    const farms = ownBuildings.filter(building => ['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(building.type) && building.complete);
+    const targets = getWorkerTargets(stock, workers.length, farms.length);
+    const jobs = { wood: 0, stone: 0, gold: 0, iron: 0, coal: 0, food: 0, farm: 0 };
+    for (const worker of workers) {
+      const order = worker.order || {};
+      if (order.type === 'farm' && farms.includes(order.target)) jobs.farm++;
+      else if (order.type === 'gather' && order.target?.amount > 0 && jobs[order.target.kind] !== undefined) jobs[order.target.kind]++;
+    }
+    const resourcesByKind = new Map();
+    for (const resource of this.world.resources) {
+      if (resource.amount <= 0 || Math.hypot(resource.x-town.x, resource.z-town.z) > 175) continue;
+      if (!resourcesByKind.has(resource.kind)) resourcesByKind.set(resource.kind, []);
+      resourcesByKind.get(resource.kind).push(resource);
+    }
+    for (const values of resourcesByKind.values()) values.sort((a,b)=>Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z));
+    for (const worker of workers) {
+      const order = worker.order || { type: 'idle' };
+      const invalid = (order.type === 'gather' && (!order.target || order.target.amount <= 0))
+        || (order.type === 'farm' && (!order.target || !order.target.complete));
+      const currentJob = order.type === 'farm' ? 'farm' : order.type === 'gather' ? order.target?.kind : null;
+      const choices = Object.entries(targets).map(([job, desired]) => ({ job, deficit: desired - jobs[job] }))
+        .filter(entry => entry.deficit > .15).sort((a,b)=>b.deficit-a.deficit);
+      const shouldRebalance = currentJob && !invalid
+        && jobs[currentJob] > (targets[currentJob] || 0) + 1.8
+        && choices[0]?.job !== currentJob && (choices[0]?.deficit || 0) > 2.2;
+      if (order.type !== 'idle' && !invalid && !shouldRebalance) continue;
+      if (shouldRebalance) jobs[currentJob] = Math.max(0, jobs[currentJob] - 1);
+      let assigned = false;
+      for (const choice of choices) {
+        if (choice.job === 'farm') {
+          const farm = farms.sort((a,b)=>{
+            const ac=workers.filter(w=>w.order?.type==='farm'&&w.order.target===a).length;
+            const bc=workers.filter(w=>w.order?.type==='farm'&&w.order.target===b).length;
+            return ac-bc;
+          })[0];
+          if (farm) { worker.order={type:'farm',target:farm}; jobs.farm++; assigned=true; break; }
+        } else {
+          const options = resourcesByKind.get(choice.job) || [];
+          const node = options.find(resource => resource.amount > 0 && !workers.some(other => other !== worker && other.order?.type === 'gather' && other.order.target === resource && Math.hypot(other.x-resource.x,other.z-resource.z) < 3.2));
+          if (node) { worker.order={type:'gather',target:node}; jobs[choice.job]++; assigned=true; break; }
+        }
+      }
+      if (!assigned && order.type !== 'idle') worker.order={type:'idle'};
     }
   }
 
@@ -595,10 +1160,11 @@ export class Game {
       const active=builders.filter(u=>Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+3.2);
       if(active.length){b.progress=Math.min(1,b.progress+dt*active.length/Math.max(8,b.buildTime));}
       const p=THREE.MathUtils.clamp(b.progress,0,1),ease=p*p*(3-2*p);
-      b.mesh.scale.set(.34+ease*.66,.16+ease*.84,.34+ease*.66);
+      const base = b.targetScale || new THREE.Vector3(1,1,1);
+      b.mesh.scale.set(base.x*(.34+ease*.66),base.y*(.16+ease*.84),base.z*(.34+ease*.66));
       if(b.scaffold){b.scaffold.visible=p<.92;b.scaffold.scale.setScalar(1+.04*Math.sin(this.elapsed*3));}
       if(p>=1){
-        b.complete=true;b.mesh.scale.set(1,1,1);if(b.scaffold){this.scene.remove(b.scaffold);b.scaffold=null;}
+        b.complete=true;b.condition='normal';b.mesh.scale.copy(b.targetScale || new THREE.Vector3(1,1,1));const masonry=this.getResearchBonuses(b.factionId).buildingHp||0;if(masonry&&!b._masonryApplied){b.maxHp=Math.round(b.maxHp*(1+masonry));b.hp=b.maxHp;b._masonryApplied=true;}if(b.scaffold){this.scene.remove(b.scaffold);b.scaffold=null;}
         if(b.type==='livestock')this.world.createAnimalsForBuilding(b);
         for(const u of builders)if(u.order.target===b)u.order={type:'idle'};
         if (b.faction === 'player') this.achievements.record('buildingCompleted', { type: b.type }, this.achievementContext());
@@ -610,10 +1176,10 @@ export class Game {
   }
 
   updateTraining(dt){
-    const producers=['town','barracks','archery','stable','cavalry','recruitment'];
+    const producers=['town','barracks','archery','stable','cavalry','recruitment','temple','infirmary','workshop'];
     for(const b of this.world.buildings){
       if(!b.complete||!producers.includes(b.type)||!b.queue.length)continue;
-      const q=b.queue[0];q.left-=dt;
+      const q=b.queue[0];const town=this.world.buildings.find(t=>t.type==='town'&&t.factionId===b.factionId&&t.complete);const trainingBonus=getTownSpecializationBonus(town?.specialization,'training');q.left-=dt*(1+trainingBonus);
       if(q.left<=0){
         const angle=Math.random()*Math.PI*2,dist=(b.radius||4)+3.5;
         const u=this.world.createUnit(q.type,b.x+Math.cos(angle)*dist,b.z+Math.sin(angle)*dist,b.faction,b.factionId);
@@ -626,6 +1192,91 @@ export class Game {
     }
   }
 
+  hasWaterAccess(x, z, radius = 28) {
+    const samples = 16;
+    for (let i = 0; i < samples; i++) {
+      const angle = i / samples * Math.PI * 2;
+      for (const distance of [radius * .45, radius * .72, radius]) {
+        if (this.terrain.isWater(x + Math.cos(angle) * distance, z + Math.sin(angle) * distance)) return true;
+      }
+    }
+    return false;
+  }
+
+  setFarmCrop(cropKey, farm = null) {
+    const target = farm || this.selection.find(entity => this.world.buildings.includes(entity) && entity.type === 'farm' && entity.factionId === this.playerFaction);
+    if (!target || target.type !== 'farm' || target.factionId !== this.playerFaction || !target.complete) return false;
+    target.farmCycle ||= createFarmCycle(target.cropType || 'wheat');
+    const result = changeFarmCrop(target.farmCycle, cropKey);
+    if (!result.ok) { this.hud.toast(result.reason); return false; }
+    target.cropType = cropKey;
+    this.hud.toast(`Культура поля: ${result.crop.label}.`);
+    this.hud.renderSelection(); this.hud.renderCommands();
+    return true;
+  }
+
+  townSpecialization(factionId) {
+    const town = this.world.buildings.find(building => building.type === 'town' && building.factionId === factionId && building.complete);
+    return town?.specialization || 'balanced';
+  }
+
+  setTownSpecialization(specialization, town = null) {
+    const target = town || this.selection.find(entity => this.world.buildings.includes(entity) && entity.type === 'town' && entity.factionId === this.playerFaction);
+    if (!target || target.factionId !== this.playerFaction || !TOWN_SPECIALIZATIONS[specialization]) return false;
+    target.specialization = specialization;
+    this.hud.toast(`Специализация города: ${TOWN_SPECIALIZATIONS[specialization].label}.`);
+    this.hud.renderSelection(); this.hud.renderCommands();
+    return true;
+  }
+
+  startBuildingUpgrade(building = null) {
+    const target = building || this.selection.find(entity => this.world.buildings.includes(entity));
+    if (!target || target.factionId !== this.playerFaction || !canUpgradeBuilding(target)) return false;
+    const cost = { wood: 45, stone: 55, gold: 14 };
+    if (!this.canAfford(cost)) { this.hud.toast('Для каменного улучшения нужны дерево, камень и золото.'); return false; }
+    if (!this.spend(cost)) return false;
+    const workers=this.world.units.filter(unit=>unit.alive&&unit.type==='worker'&&unit.factionId===this.playerFaction&&['idle','farm','gather'].includes(unit.order?.type)).sort((a,b)=>Math.hypot(a.x-target.x,a.z-target.z)-Math.hypot(b.x-target.x,b.z-target.z)).slice(0,3);
+    if(!workers.length){this.hud.toast('Нет свободных крестьян для улучшения.');this.resources.wood+=cost.wood;this.resources.stone+=cost.stone;this.resources.gold+=cost.gold;return false;}
+    target.upgrade = { left: 24, total: 24, progress: 0 };
+    workers.forEach(worker=>{worker.order={type:'upgrade',target};});
+    this.hud.toast(`${BUILDINGS[target.type].name}: начато каменное улучшение.`);
+    this.hud.updateResources(); this.hud.renderCommands(); this.hud.renderSelection();
+    return true;
+  }
+
+  updateBuildingUpgrades(dt) {
+    for (const building of this.world.buildings) {
+      if (!building.upgrade || building.upgraded) continue;
+      const workers = this.world.units.filter(unit => unit.alive && unit.type === 'worker' && unit.factionId === building.factionId
+        && unit.order?.type === 'upgrade' && unit.order.target === building
+        && Math.hypot(unit.x - building.x, unit.z - building.z) < building.radius + unit.radius + 4);
+      // Upgrades progress only when workers are actually present at the building.
+      const rate = Math.min(3, Math.max(0, workers.length));
+      if (rate > 0) building.upgrade.left = Math.max(0, building.upgrade.left - dt * rate / 2.2);
+      building.upgrade.progress = 1 - building.upgrade.left / building.upgrade.total;
+      if (building.upgrade.left > 0) continue;
+      building.upgraded = true; building.upgrade = null; workers.forEach(worker=>{worker.order={type:'idle'};}); building.maxHp = Math.round(building.maxHp * 1.45); building.hp = Math.min(building.maxHp, building.hp + building.maxHp * .28);
+      building.materialTier = 'stone';
+      building.mesh.traverse(object => {
+        if (!object.isMesh || !object.material) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) if (material.color && material.userData?.isFactionMaterial !== true) material.color.lerp(new THREE.Color(0x999b9c), .28);
+      });
+      this.world.updateHealth(building);
+      if (building.factionId === this.playerFaction) this.hud.toast(`${BUILDINGS[building.type].name}: каменное улучшение завершено.`);
+    }
+  }
+
+  marketTrade(resource, side, quantity = 20) {
+    const market = this.selection.find(entity => this.world.buildings.includes(entity) && entity.type === 'market' && entity.complete && entity.factionId === this.playerFaction);
+    if (!market) { this.hud.toast('Выберите построенный базар.'); return false; }
+    const result = executeMarketTrade(this.resources, resource, side, quantity);
+    if (!result.ok) { this.hud.toast(result.reason); return false; }
+    this.hud.toast(`${side === 'buy' ? 'Куплено' : 'Продано'}: ${result.amount} · ${resource} · ${Math.abs(result.goldDelta)} золота.`);
+    this.hud.updateResources(); this.hud.renderCommands();
+    return true;
+  }
+
   economicTick() {
     let gatheredByPlayer = 0;
     for (const u of this.world.units) {
@@ -633,10 +1284,13 @@ export class Game {
       const n = u.order.target;
       if (n.amount <= 0) { const next=this.world.findResource(n.kind,u.x,u.z); if(next)u.order.target=next; else u.order={type:'idle'}; continue; }
       if (Math.hypot(n.x - u.x, n.z - u.z) < 2.75) {
-        const amount = Math.min(n.kind === 'stone' ? 3 : 4, n.amount); n.amount -= amount;
-        const res = n.kind === 'food' ? 'food' : n.kind;
-        if (u.faction === 'player') { this.resources[res] += amount; gatheredByPlayer += amount; }
-        else this.world.getAIStock(u.factionId)[res] += amount;
+        const bonuses = this.getResearchBonuses(u.factionId);
+        const baseAmount = n.kind === 'stone' ? 3 : 4;
+        const amount = Math.min(Math.ceil(baseAmount * (1 + (n.kind === 'wood' ? bonuses.woodGather || 0 : n.kind === 'stone' ? bonuses.stoneGather || 0 : 0))), n.amount); n.amount -= amount;
+        const stock = this.getFactionStock(u.factionId);
+        if (n.kind === 'food') { addFoodProduct(stock, 'vegetables', amount); }
+        else stock[n.kind] = (stock[n.kind] || 0) + amount;
+        if (u.faction === 'player') gatheredByPlayer += amount;
         if (n.amount <= 0) { n.mesh.visible = false; u.order = { type: 'idle' }; }
       }
     }
@@ -646,16 +1300,239 @@ export class Game {
       const sideStock = b.faction === 'player' ? this.resources : this.world.getAIStock(b.factionId);
       if (b.type === 'farm') {
         const workers=this.world.units.filter(u=>u.faction===b.faction&&u.factionId===b.factionId&&u.type==='worker'&&u.order.type==='farm'&&u.order.target===b&&Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+2.6).length;
-        const millBonus=this.world.buildings.some(m=>m.complete&&m.faction===b.faction&&m.type==='mill'&&Math.hypot(m.x-b.x,m.z-b.z)<75)?1.35:1;
-        sideStock.food += (.08+workers*.72)*millBonus;
+        b.farmCycle ||= createFarmCycle(b.cropType || 'wheat');
+        b.cropType = b.farmCycle.crop;
+        const millBonus=this.world.buildings.some(m=>m.complete&&m.faction===b.faction&&m.type==='mill'&&Math.hypot(m.x-b.x,m.z-b.z)<75)?1.18:1;
+        const tech = this.getResearchBonuses(b.factionId).farmYield || 0;
+        const townBonus=getTownSpecializationBonus(this.townSpecialization(b.factionId),'food');
+        const factionBonus=getFactionMechanic(b.factionKey,'foodProduction');
+        const harvest = tickFarmCycle(b.farmCycle, 1, this.season, workers, { millBonus, researchBonus: tech, townBonus, factionBonus, droughtFactor: this.droughtTimer > 0 ? .58 : 1 });
+        if (harvest) addFoodProduct(sideStock, harvest.product, harvest.amount);
       } else if (b.type === 'livestock') {
         const workers=this.world.units.filter(u=>u.faction===b.faction&&u.factionId===b.factionId&&u.type==='worker'&&u.order.type==='farm'&&u.order.target===b&&Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+2.6).length;
-        sideStock.food += .05+workers*.48;
+        const seasonal = ({ 'Весна': .9, 'Лето': 1.12, 'Осень': 1.08, 'Зима': .72 })[this.season] || 1;
+        const production=(.05+workers*.48)*seasonal;
+        addFoodProduct(sideStock,'meat',production*.36); addFoodProduct(sideStock,'milk',production*.64);
+      } else if (b.type === 'fishingHut' || b.type === 'saltworks' || b.type === 'herbGarden') {
+        const workers=this.world.units.filter(u=>u.factionId===b.factionId&&u.type==='worker'&&u.order.type==='farm'&&u.order.target===b&&Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+2.6).length;
+        if (b.type === 'fishingHut' && this.hasWaterAccess(b.x,b.z,30)) addFoodProduct(sideStock,'fish',.035+workers*.42);
+        else if (b.type === 'saltworks' && this.hasWaterAccess(b.x,b.z,34)) sideStock.salt=(sideStock.salt||0)+.025+workers*.12;
+        else if (b.type === 'herbGarden') sideStock.herbs=(sideStock.herbs||0)+.025+workers*.18;
       }
-      else if (b.type === 'market') sideStock.gold += b.faction === 'player' ? .12 : .08;
+      else if (b.type === 'slaughterhouse') {
+        const workers=this.world.units.filter(u=>u.factionId===b.factionId&&u.type==='worker'&&u.order.type==='farm'&&u.order.target===b&&Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+2.6).length;
+        const livestock=this.world.buildings.some(other=>other.type==='livestock'&&other.complete&&other.factionId===b.factionId&&Math.hypot(other.x-b.x,other.z-b.z)<88);
+        if(livestock){addFoodProduct(sideStock,'meat',.025+workers*.20);sideStock.leather=(sideStock.leather||0)+.015+workers*.12;}
+      }
+      else if (['mine','quarry','sawmill'].includes(b.type)) {
+        const workers=this.world.units.filter(u=>u.factionId===b.factionId&&u.type==='worker'&&u.order.type==='farm'&&u.order.target===b&&Math.hypot(u.x-b.x,u.z-b.z)<b.radius+u.radius+2.6).length;
+        const miningBonus=getTownSpecializationBonus(this.townSpecialization(b.factionId),'mining');
+        if (b.type==='mine') { sideStock.iron=(sideStock.iron||0)+workers*.18*(1+miningBonus); sideStock.coal=(sideStock.coal||0)+workers*.10*(1+miningBonus); }
+        else if (b.type==='quarry') sideStock.stone += workers*.28*(1+miningBonus);
+        else sideStock.wood += workers*.32;
+      }
+      else if (b.type === 'market') { const trade = this.getResearchBonuses(b.factionId).tradeIncome || 0; const townBonus=getTownSpecializationBonus(this.townSpecialization(b.factionId),'trade'); const factionBonus=getFactionMechanic(b.factionKey,'tradeIncome'); sideStock.gold += (b.faction === 'player' ? .12 : .08) * (1+trade+townBonus+factionBonus); }
     }
-    this.resources.food = Math.max(0, this.resources.food - this.population() * .035);
-    if (this.resources.food === 0 && this.elapsed % 25 < 1) this.hud.toast('Запасы пищи на исходе — соберите ягоды или постройте ферму.');
+    const factionIds=[...(this.playerFaction?[this.playerFaction]:[]),...this.world.opponentFactions];
+    for(const factionId of factionIds){
+      const stock=this.getFactionStock(factionId);
+      const population=this.world.units.filter(unit=>unit.alive&&unit.factionId===factionId).length;
+      consumeFood(stock,population*.035);
+      const storehouses=this.world.buildings.filter(building=>building.factionId===factionId&&building.type==='storehouse'&&building.complete).length;
+      spoilFood(stock,1,storehouses);
+    }
+    if (this.resources.food === 0 && this.elapsed % 25 < 1) this.hud.toast('Запасы пищи на исходе — соберите припасы или постройте ферму.');
+  }
+
+  getResearchState(factionId = this.playerFaction) { return this.researchStates.get(factionId) || createResearchState(factionId); }
+  getResearchBonuses(factionId = this.playerFaction) { return getResearchBonuses(this.researchStates.get(factionId)); }
+  getFactionStock(factionId) { return factionId === this.playerFaction ? this.resources : this.world.getAIStock(factionId); }
+  getInstituteCount(factionId = this.playerFaction) { return this.world.buildings.filter(building => building.factionId === factionId && building.type === 'institute' && building.complete).length; }
+  startResearch(techId) {
+    if (!this.playerFaction) return { ok: false, reason: 'В режиме наблюдателя исследования недоступны.' };
+    const state = this.getResearchState();
+    const result = startTechnologyResearch(state, techId, this.resources, this.getInstituteCount());
+    if (result.ok) { const task = state.active.at(-1); task.duration *= 1 - getFactionMechanic(this.playerFaction, 'researchSpeed'); this.hud.toast(`Начато исследование: ${result.tech.name}.`); this.hud.renderResearch(); this.hud.updateResources(); }
+    else this.hud.toast(result.reason);
+    return result;
+  }
+  updateResearch(dt) {
+    for (const [factionId, state] of this.researchStates) {
+      const completed = advanceResearch(state, dt);
+      for (const tech of completed) {
+        if (tech.id === 'masonry') {
+          for (const building of this.world.buildings.filter(item => item.factionId === factionId)) {
+            const bonus = tech.effects.buildingHp || 0; building.maxHp *= 1 + bonus; building.hp = Math.min(building.maxHp, building.hp * (1 + bonus));
+          }
+        }
+        if (factionId === this.playerFaction) this.hud.toast(`Исследование завершено: ${tech.name}.`);
+      }
+    }
+    this.researchTimer += dt;
+    if (this.researchTimer >= 1.5) { this.researchTimer = 0; this.hud?.renderResearchProgress(); }
+  }
+  updateDiplomacy(dt) {
+    const stocks = Object.create(null);
+    if (this.playerFaction) stocks[this.playerFaction] = this.resources;
+    for (const id of this.world.opponentFactions) stocks[id] = this.world.getAIStock(id);
+    tickDiplomacyTrade(this.diplomacy, dt, stocks);
+    for (const ai of this.world.aiByFaction.values()) {
+      const ownTown = this.world.buildings.find(b => b.type === 'town' && b.factionId === ai.factionId && b.hp > 0);
+      if (!ownTown) continue;
+      for (const other of this.world.opponentFactions) {
+        if (other === ai.factionId || !this.world.buildings.some(b => b.type === 'town' && b.factionId === other && b.hp > 0)) continue;
+        const pair = getDiplomacyPair(this.diplomacy, ai.factionId, other);
+        if (ai.personality?.id === 'economist' && pair.status === 'war') {
+          modifyRelation(this.diplomacy, ai.factionId, other, .018 * dt);
+          if (pair.relation > -25 && (ai.stock.gold || 0) >= 20) proposeDiplomaticAction(this.diplomacy, ai.factionId, other, 'truce', ai.stock, this.elapsed);
+        } else if (ai.personality?.id === 'economist' && pair.status === 'truce' && (ai.stock.gold || 0) >= 35) {
+          proposeDiplomaticAction(this.diplomacy, ai.factionId, other, 'trade', ai.stock, this.elapsed);
+        } else if (pair.status === 'war' && ai.personality?.id === 'aggressor') modifyRelation(this.diplomacy, ai.factionId, other, -.08 * dt);
+      }
+    }
+  }
+  proposeDiplomacy(factionId, action) {
+    const hasEnvoy = this.world.buildings.some(b => b.factionId === this.playerFaction && b.complete && ['diplomacy','pigeonPost'].includes(b.type));
+    if (!hasEnvoy) { this.hud.toast('Постройте Дом международных отношений или Голубиную почту.'); return { ok:false, reason:'Нет дипломатического здания.' }; }
+    const result = proposeDiplomaticAction(this.diplomacy, this.playerFaction, factionId, action, this.resources, this.elapsed);
+    if (!result.ok) this.hud.toast(result.reason);
+    else { this.hud.toast(`Дипломатия: ${getDiplomacyStatusLabel(action)} с ${FACTIONS[factionId]?.name || factionId}.`); this.hud.renderDiplomacy(); }
+    this.hud.updateResources();
+    return result;
+  }
+  sendPigeonMessage(factionId, type = 'reinforcements') {
+    const hasPost = this.world.buildings.some(building => building.factionId === this.playerFaction && building.type === 'pigeonPost' && building.complete);
+    if (!hasPost) { this.hud.toast('Нужна построенная Голубиная почта.'); return { ok: false }; }
+    const result = sendPigeonMessageRecord(this.diplomacy, this.playerFaction, factionId, type, this.elapsed);
+    if (!result.ok) { this.hud.toast(result.reason); return result; }
+    const town = this.world.buildings.find(building => building.factionId === this.playerFaction && building.type === 'town' && building.hp > 0);
+    const alliedUnits = this.world.units.filter(unit => unit.alive && unit.factionId === factionId && unit.type !== 'worker' && !['medic','monk','musician'].includes(unit.type) && unit.aiRole !== 'alliedSupport');
+    const picked = alliedUnits.sort((a, b) => Math.hypot(a.x - (town?.x || 0), a.z - (town?.z || 0)) - Math.hypot(b.x - (town?.x || 0), b.z - (town?.z || 0))).slice(0, 8);
+    if (type === 'reinforcements') {
+      if (!town || !picked.length) { this.hud.toast('Союзник получил сигнал, но сейчас не может выделить подкрепление.'); return { ok: true, dispatched: 0 }; }
+      picked.forEach((unit, index) => {
+        const angle = index / Math.max(1, picked.length) * Math.PI * 2;
+        const destination = this.terrain.nearestWalkable(town.x + Math.cos(angle) * 17, town.z + Math.sin(angle) * 17);
+        unit.aiRole = 'alliedSupport'; unit.supportUntil = this.elapsed + 75; unit.supportDestination = { x: destination.x, z: destination.z };
+        unit.order = { type: 'move', x: destination.x, z: destination.z };
+      });
+      modifyRelation(this.diplomacy, this.playerFaction, factionId, 2);
+      this.hud.toast(`Союзник направил подкрепление: ${picked.length} бойцов.`);
+      return { ok: true, dispatched: picked.length };
+    }
+    this.hud.toast('Сообщение доставлено союзнику.');
+    return { ok: true, dispatched: 0 };
+  }
+
+  recruitPrisoner(prisonerId, asWorker = false) {
+    const index = this.prisoners.findIndex(item => item.id === prisonerId); if (index < 0) return false;
+    const prisoner = this.prisoners[index]; const type = asWorker ? 'worker' : (UNITS[prisoner.type] ? prisoner.type : 'militia');
+    if (!asWorker && this.population() >= this.populationCap()) { this.hud.toast('Нет свободного жилья для пленного.'); return false; }
+    const town = this.world.buildings.find(b => b.type === 'town' && b.factionId === this.playerFaction && b.complete);
+    if (!town) return false;
+    const unit = this.world.createUnit(type, town.x + 9, town.z + 8, 'player', this.playerFaction);
+    unit.name = prisoner.name; unit.morale = Math.min(58, prisoner.morale || 30); unit.experience = 0;
+    this.prisoners.splice(index, 1); this.hud.toast(`${prisoner.name} принят ${asWorker ? 'в рабочие' : 'в армию'}.`); this.hud.renderDiplomacy(); this.hud.renderArmyRoster(); return true;
+  }
+  releasePrisoner(prisonerId) { const index=this.prisoners.findIndex(item=>item.id===prisonerId); if(index<0)return false; this.prisoners.splice(index,1); this.hud.toast('Пленный освобождён.'); this.hud.renderDiplomacy(); return true; }
+  updateUnitConditions(dt) {
+    const units = this.world.units.filter(unit => unit.alive && unit.type !== 'worker');
+    for (const unit of units) {
+      const near = (types, radius = 20) => this.world.units.some(other => other !== unit && other.factionId === unit.factionId && (types.includes(other.type) || (types.includes('officer') && other.isOfficer)) && Math.hypot(other.x-unit.x,other.z-unit.z)<radius);
+      const nearBuilding = (types, radius = 20) => this.world.buildings.some(building => building.factionId === unit.factionId && types.includes(building.type) && building.complete && Math.hypot(building.x-unit.x,building.z-unit.z)<radius);
+      const stock = this.getFactionStock(unit.factionId) || {};
+      const home = unit.homeBase || this.world.buildings.find(b => b.type === 'town' && b.factionId === unit.factionId);
+      const moving = ['move','attack','attackMove','patrol'].includes(unit.order?.type);
+      tickUnitCondition(unit, dt, {
+        moving, foodShortage: (stock.food || 0) < 15,
+        farFromHome: !!home && Math.hypot(unit.x-home.x,unit.z-home.z)>150,
+        nearCamp: nearBuilding(['camp'], 36), nearOfficer: near(['officer'], 18),
+        nearTemple: nearBuilding(['temple'], 28), nearMusician: near(['musician'], 22),
+        staminaEfficiency: this.getResearchBonuses(unit.factionId).staminaEfficiency || 0,
+        moraleRecovery: (this.getResearchBonuses(unit.factionId).moraleRecovery || 0) * .12 + getTownSpecializationBonus(this.townSpecialization(unit.factionId),'morale') * .12,
+        sick: !!unit.sick
+      });
+      if (unit.morale < 10 && unit.order?.type === 'attack') { unit.order = { type: 'move', x: home?.x ?? unit.x, z: home?.z ?? unit.z, retreating: true }; }
+    }
+  }
+  toggleQuarantine(building = null) {
+    const target = building || this.selection.find(entity => this.world.buildings.includes(entity) && entity.type === 'infirmary' && entity.factionId === this.playerFaction);
+    if (!target || target.type !== 'infirmary' || target.factionId !== this.playerFaction || !target.complete) return false;
+    target.quarantine = !target.quarantine;
+    this.hud.toast(target.quarantine ? 'Карантин лазарета включён.' : 'Карантин лазарета снят.');
+    this.hud.renderCommands(); this.hud.renderSelection();
+    return target.quarantine;
+  }
+
+  isUnitQuarantined(unit) {
+    return this.world.buildings.some(building => building.factionId === unit.factionId && building.type === 'infirmary'
+      && building.complete && building.quarantine && Math.hypot(building.x-unit.x, building.z-unit.z) < 22);
+  }
+
+  updateDiseases(dt) {
+    const units = this.world.units.filter(unit => unit.alive);
+    const newlySick = [];
+    for (const unit of units) {
+      const resistance = this.getResearchBonuses(unit.factionId).diseaseResistance || 0;
+      const infirmary = this.world.buildings.find(b => b.factionId === unit.factionId && b.type === 'infirmary' && b.complete && Math.hypot(b.x-unit.x,b.z-unit.z)<30);
+      const temple = this.world.buildings.find(b => b.factionId === unit.factionId && b.type === 'temple' && b.complete && Math.hypot(b.x-unit.x,b.z-unit.z)<18);
+      if (!unit.sick && units.some(other => shouldSpreadDisease(other, unit, this.isUnitQuarantined(other), this.isUnitQuarantined(unit)) && Math.hypot(other.x-unit.x,other.z-unit.z)<7) && Math.random() < .025 * dt * (1-resistance)) {
+        applyDisease(unit, .22 + Math.random()*.3); newlySick.push(unit);
+      }
+      if (unit.sick) {
+        const factionStock=this.getFactionStock(unit.factionId);
+        const hasHerbs=!!infirmary&&(factionStock.herbs||0)>=.02;
+        if(hasHerbs)factionStock.herbs=Math.max(0,factionStock.herbs-.02);
+        const result = tickDisease(unit, dt, { resistance, treated: hasHerbs });
+        if (result.damage > 0) { unit.hp -= result.damage; this.world.updateHealth(unit); if (unit.hp <= 0) this.applyDamage(unit, 1, null); }
+        if (result.recovered) unit.hp = Math.min(unit.maxHp, unit.hp + unit.maxHp*.08);
+      } else if (infirmary && unit.hp < unit.maxHp) unit.hp = Math.min(unit.maxHp, unit.hp + dt * (0.35 + (this.getResearchBonuses(unit.factionId).healing || 0)));
+      if (temple) unit.morale = Math.min(100, (unit.morale ?? 100) + dt*.05);
+    }
+    if (newlySick.length && this.elapsed - this.lastDiseaseNotice > 55) { this.lastDiseaseNotice = this.elapsed; if (newlySick.some(unit=>unit.factionId===this.playerFaction)) this.hud.toast('Обнаружены заболевшие. Постройте лазарет и направьте туда жителей.'); }
+  }
+  processWorldEvent() {
+    const events = ['merchant','harvest','shortage','fire','epidemic','drought','bandits','diplomaticCrisis'];
+    const event = events[Math.floor(Math.random()*events.length)];
+    if (event === 'merchant') {
+      if (this.playerFaction && this.world.buildings.some(b=>b.factionId===this.playerFaction&&b.type==='market'&&b.complete)) { this.resources.gold += 18; this.hud.toast('Торговый обоз прибыл: +18 золота.'); }
+      for (const ai of this.world.aiByFaction.values()) if (this.world.buildings.some(b=>b.factionId===ai.factionId&&b.type==='market'&&b.complete)) ai.stock.gold += 14;
+    } else if (event === 'harvest') {
+      for (const b of this.world.buildings.filter(b=>b.type==='farm'&&b.complete)) { const stock=this.getFactionStock(b.factionId); addFoodProduct(stock,'grain',12); }
+      if (this.playerFaction) this.hud.toast('Хороший урожай: фермы получили дополнительный запас пищи.');
+    } else if (event === 'epidemic') {
+      const candidates=this.world.units.filter(unit=>unit.alive&&!unit.sick); const chosen=candidates[Math.floor(Math.random()*candidates.length)];
+      if (chosen) applyDisease(chosen,.38); if (chosen?.factionId===this.playerFaction) this.hud.toast('В поселении обнаружена болезнь. Проверьте жителей и постройте лазарет.');
+    } else if (event === 'fire') {
+      const candidates=this.world.buildings.filter(building=>building.complete&&!building.burning); const chosen=candidates[Math.floor(Math.random()*candidates.length)];
+      if (chosen) { chosen.burning=true; chosen.condition='burning'; if (chosen.factionId===this.playerFaction) this.hud.toast(`Пожар! Горит: ${BUILDINGS[chosen.type].name}. Направьте крестьян на ремонт.`); }
+    } else if (event === 'drought') {
+      this.droughtTimer = 135;
+      if (this.playerFaction) this.hud.toast('Засуха: урожайность полей снижена на время засухи.');
+    } else if (event === 'bandits') {
+      const targetTown = this.playerFaction ? this.world.buildings.find(building => building.factionId === this.playerFaction && building.type === 'town' && building.hp > 0) : null;
+      if (targetTown) {
+        const banditId = `raiders-${++this.worldEventSequence}`;
+        for (let index = 0; index < 5; index++) {
+          const angle = index / 5 * Math.PI * 2;
+          const point = this.terrain.nearestWalkable(targetTown.x + Math.cos(angle) * 62, targetTown.z + Math.sin(angle) * 62);
+          const raider = this.world.createUnit(index === 4 ? 'archer' : 'militia', point.x, point.z, 'enemy', banditId);
+          raider.aiRole = 'raider'; raider.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null };
+          this.diplomacy.pairs[`${[this.playerFaction, banditId].sort().join('::')}`] = { a: this.playerFaction, b: banditId, status: 'war', relation: -100, tradeBalance: 0, changedAt: this.elapsed };
+        }
+        this.hud.toast('Разбойники замечены у границ поселения!');
+      }
+    } else if (event === 'diplomaticCrisis') {
+      const candidates = this.world.opponentFactions.filter(id => this.playerFaction && getDiplomacyPair(this.diplomacy, this.playerFaction, id).status !== 'war');
+      if (candidates.length) {
+        const target = candidates[Math.floor(Math.random() * candidates.length)];
+        modifyRelation(this.diplomacy, this.playerFaction, target, -18);
+        this.hud.toast(`Дипломатический кризис: отношения с ${FACTIONS[String(target).split('::').at(-1)]?.name || 'соседней державой'} ухудшились.`);
+      }
+    } else {
+      for (const ai of this.world.aiByFaction.values()) if ((ai.stock.food||0)<50) ai.stock.food = Math.max(0, ai.stock.food-6);
+      if (this.playerFaction && this.resources.food < 60) this.hud.toast('Нехватка продовольствия усилилась.');
+    }
   }
 
   syncCalendar() {
@@ -674,7 +1551,9 @@ export class Game {
   population() { return this.world.units.filter(u => u.faction === 'player').length; }
   populationInQueue() { return this.world.buildings.filter(b => b.faction === 'player').reduce((n, b) => n + b.queue.length, 0); }
   populationCap() { return 15 + this.world.buildings.filter(b => b.faction === 'player' && b.complete && b.type === 'house').length * 6; }
-  canAfford(cost) { return Object.entries(cost || {}).every(([k, v]) => this.resources[k] >= v); }
+  getBuildingCost(type) { return getFactionAdjustedCost(this.playerFaction, BUILDINGS[type]?.cost || {}, 'building'); }
+  getUnitCost(type) { return getFactionAdjustedCost(this.playerFaction, UNITS[type]?.cost || {}, 'unit', type); }
+  canAfford(cost) { return Object.entries(cost || {}).every(([k, v]) => (this.resources[k] || 0) >= v); }
   spend(cost) { if (!this.canAfford(cost)) return false; for (const [k, v] of Object.entries(cost || {})) this.resources[k] -= v; return true; }
 
   select(list) {
@@ -686,7 +1565,7 @@ export class Game {
 
   beginBuild(type) {
     const def = BUILDINGS[type]; if (!def) return;
-    if (!this.canAfford(def.cost)) { this.hud.toast('Недостаточно ресурсов.'); return; }
+    if (!this.canAfford(this.getBuildingCost(type))) { this.hud.toast('Недостаточно ресурсов.'); return; }
     this.hud.showBuildCatalog = false; this.hud.renderCommands();
     this.ghostType = type; this.ghostRotation = 0; this.ghost = this.createGhost(type); this.scene.add(this.ghost);
     this.updateGhostPointer(this.input.pointer);
@@ -706,6 +1585,10 @@ export class Game {
     const hit = ray.intersectObject(this.ground, false)[0]; if (!hit) return;
     const x = Math.round(hit.point.x / 1.5) * 1.5, z = Math.round(hit.point.z / 1.5) * 1.5;
     this.ghost.position.set(x, this.terrain.getHeight(x, z) + .12, z);
+    if (['road','wall','gate'].includes(this.ghostType) && this.lastLinePlacement) {
+      const dx=x-this.lastLinePlacement.x,dz=z-this.lastLinePlacement.z;
+      if(Math.hypot(dx,dz)>.8)this.ghostRotation=Math.atan2(dx,dz);
+    }
     this.ghost.rotation.y = this.ghostRotation;
     this.ghostValid = this.validBuildPosition(this.ghostType, x, z);
     this.ghost.traverse(o => { if (o.isMesh) o.material.color.copy(o.userData.ghostBaseColor).lerp(new THREE.Color(this.ghostValid ? 0x75c58a : 0xd96e60), .38); });
@@ -718,44 +1601,54 @@ export class Game {
       this.buildInvalidReason = 'Здесь нельзя строить: вода или край карты.';
       return false;
     }
+    const linear = ['road','wall','gate'].includes(type);
     const town = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     const inTownRadius = town && Math.hypot(town.x - x, town.z - z) < Math.min(78, this.mapSize * .29);
     const nearBuilding = this.world.buildings.some(b => b.faction === 'player' && Math.hypot(b.x - x, b.z - z) < 43);
-    if (!inTownRadius && !nearBuilding) {
+    if (!linear && !inTownRadius && !nearBuilding) {
       this.buildInvalidReason = 'Слишком далеко от поселения.';
       return false;
     }
-    const blockedByBuilding = this.world.buildings.some(b => Math.hypot(b.x - x, b.z - z) < (size + BUILDINGS[b.type].size) * .62 + 2.0);
-    const blockedByUnit = this.world.units.some(u => Math.hypot(u.x - x, u.z - z) < size * .62 + (u.radius ?? .72) + .35);
-    const blockedByResource = this.world.resources.some(n => n.amount > 0 && Math.hypot(n.x - x, n.z - z) < size * .62 + n.radius);
+    const blockedByBuilding = this.world.buildings.some(b => Math.hypot(b.x - x, b.z - z) < (size + BUILDINGS[b.type].size) * (linear ? .44 : .62) + (linear ? .8 : 2.0));
+    const blockedByUnit = this.world.units.some(u => Math.hypot(u.x - x, u.z - z) < size * (linear ? .38 : .62) + (u.radius ?? .72) + .2);
+    const blockedByResource = !linear && this.world.resources.some(n => n.amount > 0 && Math.hypot(n.x - x, n.z - z) < size * .62 + n.radius);
     if (blockedByBuilding || blockedByUnit || blockedByResource) {
       this.buildInvalidReason = 'Место занято: освободите площадку.';
       return false;
     }
-
-    const footprint = this.terrain.getFootprintStats(x, z, size * .52, this.ghostRotation, 4);
-    // A maximum height difference of 0.85 m across the whole footprint keeps
-    // foundations level. Check all corners and inner samples in the rotated plot.
-    if (footprint.blocked || footprint.heightRange > 0.85) {
-      this.buildInvalidReason = 'Нельзя строить: нужна ровная площадка.';
+    const footprint = this.terrain.getFootprintStats(x, z, size * (linear ? .35 : .52), this.ghostRotation, 4);
+    const maxSlope = linear ? 1.8 : .85;
+    if (footprint.blocked || footprint.heightRange > maxSlope) {
+      this.buildInvalidReason = 'Нельзя строить: нужна проходимая и ровная площадка.';
       return false;
     }
     return true;
   }
 
-  placeGhost() {
+  placeGhost(keepLineMode=false) {
     if (!this.ghost) return;
-    if (!this.ghostValid) { this.hud.toast(this.buildInvalidReason || 'Нельзя строить на этом месте.'); return; }
+    if (!this.ghostValid) { this.hud.setStatus(this.buildInvalidReason || 'Нельзя строить на этом месте.'); return; }
     const type = this.ghostType, p = this.ghost.position.clone(), x = p.x, z = p.z;
-    if (!this.spend(BUILDINGS[type].cost)) { this.hud.toast('Недостаточно ресурсов.'); return; }
-    const b = this.world.placeBuilding(type, x, z, 'player'); b.mesh.rotation.y = this.ghostRotation; this.select([b]);
+    if (!this.spend(this.getBuildingCost(type))) { this.hud.setStatus('Недостаточно ресурсов.'); return; }
+    const b = this.world.placeBuilding(type, x, z, 'player'); b.mesh.rotation.y = this.ghostRotation;
+    const linear=['road','wall','gate'].includes(type);
+    if(linear){
+      this.lastLinePlacement={x,z};
+      const builder=this.world.units.filter(u=>u.faction==='player'&&u.type==='worker').sort((a,c)=>Math.hypot(a.x-b.x,a.z-b.z)-Math.hypot(c.x-b.x,c.z-b.z))[0];
+      if(builder)builder.order={type:'build',target:b};
+      this.select([]);
+      if(!keepLineMode)this.updateGhostPointer(this.input.pointer);
+      this.hud.setStatus(type==='road'?'Прокладывайте дорогу кликами или протяжкой. Esc — завершить.':'Размещайте стену вдоль линии. R — повернуть · Esc — завершить.');
+      return;
+    }
+    this.select([b]);
     const builder=this.world.units.filter(u=>u.faction==='player'&&u.type==='worker').sort((a,c)=>{const rank=u=>u.order.type==='idle'?0:u.order.type==='farm'?1:u.order.type==='gather'?2:3;return rank(a)-rank(c)||Math.hypot(a.x-b.x,a.z-b.z)-Math.hypot(c.x-b.x,c.z-b.z);})[0];
     if(builder)builder.order={type:'build',target:b};
     else this.hud.toast('Постройка заложена в очередь рабочих. Освободите крестьянина для строительства.');
     this.cancelBuild();
   }
 
-  cancelBuild() { if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; this.ghostType = null; this.hud.setStatus('Поселение готово к развитию'); } }
+  cancelBuild() { if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; this.ghostType = null; this.lastLinePlacement=null; this.hud.setStatus('Поселение готово к развитию'); } }
   rotateGhost() { if (!this.ghost) return; this.ghostRotation += Math.PI / 2; this.ghost.rotation.y = this.ghostRotation; }
   issueOrder(unit, order) { unit.order = order; unit.target = order.target || null; }
   assignGather(unit,node){unit.order={type:'gather',target:node};this.hud.setStatus(`Рабочий направлен: ${node.kind==='wood'?'заготовка дерева':node.kind==='stone'?'добыча камня':node.kind==='gold'?'добыча золота':'сбор пищи'}`);}
@@ -768,20 +1661,106 @@ export class Game {
   commandAttackMove() { this.pendingOrder = 'attackMove'; this.hud.toast('Атака-марш: укажите точку. Отряд будет атаковать встреченных врагов.'); }
   commandHold(){this.pendingOrder=null;this.selection.filter(e=>this.world.units.includes(e)&&e.faction==='player').forEach(u=>u.order={type:'idle'});this.hud.setStatus('Отряд удерживает позицию.');this.hud.renderSelection();}
   commandGatherClosest(){const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker');if(!workers.length)return;workers.forEach(u=>{const n=this.world.resources.filter(n=>n.amount>0).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];if(n)this.assignGather(u,n);});this.hud.renderSelection();}
-  commandFarmClosest(){const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker');const farms=this.world.buildings.filter(b=>b.faction==='player'&&['farm','livestock'].includes(b.type)&&b.complete);if(!workers.length||!farms.length){this.hud.toast('Нужна построенная ферма и выбранные крестьяне.');return;}workers.forEach(u=>{const farm=farms.slice().sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];this.assignFarm(u,farm);});this.hud.renderSelection();}
+  commandFarmClosest(){const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker');const farms=this.world.buildings.filter(b=>b.factionId===this.playerFaction&&['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(b.type)&&b.complete);if(!workers.length||!farms.length){this.hud.toast('Нужны крестьяне и построенное производственное здание.');return;}workers.forEach(u=>{const farm=farms.slice().sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];this.assignFarm(u,farm);});this.hud.renderSelection();}
+
+  commandFlatten() {
+    const workers=this.selection.filter(entity=>this.world.units.includes(entity)&&entity.faction==='player'&&entity.type==='worker'&&entity.alive);
+    if(!workers.length){this.hud.toast('Выберите крестьян для разравнивания.');return;}
+    this.pendingOrder='flatten';this.hud.setStatus('Укажите центр участка правой кнопкой мыши.');this.hud.toast('Выберите ровную площадку под застройку.');
+  }
+
+  assignFlattenTask(x,z,workers) {
+    const point=this.terrain.nearestWalkable(x,z);
+    const task={id:`flatten-${Math.round(this.elapsed*1000)}-${this.landscapingTasks.length}`,x:point.x,z:point.z,radius:13,targetHeight:this.terrain.getHeight(point.x,point.z),progress:0,done:false};
+    this.landscapingTasks.push(task);
+    for(const worker of workers)this.issueOrder(worker,{type:'flatten',target:task});
+    this.hud.setStatus(`Разравнивание участка · ${workers.length} рабочих`);this.hud.renderSelection();
+    return task;
+  }
+
+  updateLandscaping(dt) {
+    if(!this.landscapingTasks.length)return;
+    for(const task of this.landscapingTasks){
+      if(task.done)continue;
+      const workers=this.world.units.filter(unit=>unit.alive&&unit.type==='worker'&&unit.order?.type==='flatten'&&unit.order.target===task);
+      const active=workers.filter(worker=>Math.hypot(worker.x-task.x,worker.z-task.z)<=task.radius+7);
+      if(!active.length)continue;
+      task.progress=Math.min(1,task.progress+dt*active.length/22);
+      if(task.progress>=1){
+        this.terrain.sculpt(task.x,task.z,'flatten',task.radius,.9,task.targetHeight);
+        for(const unit of this.world.units)if(Math.hypot(unit.x-task.x,unit.z-task.z)<=task.radius+4)unit.mesh.position.y=this.terrain.getHeight(unit.x,unit.z);
+        for(const building of this.world.buildings)if(Math.hypot(building.x-task.x,building.z-task.z)<=task.radius+building.radius)building.mesh.position.y=this.terrain.getHeight(building.x,building.z);
+        for(const node of this.world.resources)if(Math.hypot(node.x-task.x,node.z-task.z)<=task.radius+3)node.mesh.position.y=this.terrain.getHeight(node.x,node.z);
+        task.done=true;for(const worker of workers)if(worker.order?.target===task)worker.order={type:'idle'};
+        this.hud.toast('Участок разровнен.');this.hud.renderSelection();
+      }
+    }
+    this.landscapingTasks=this.landscapingTasks.filter(task=>!task.done);
+  }
 
   trainUnit(type){
     const def=UNITS[type];if(!def){this.hud.toast('Этот тип подразделения ещё не доступен.');return;}
-    const producerMap={worker:['town'],militia:['recruitment','barracks'],swordsman:['barracks'],spearman:['barracks'],heavyInfantry:['barracks'],shieldbearer:['barracks'],archer:['archery','barracks'],crossbowman:['archery'],lightCavalry:['stable','cavalry'],heavyCavalry:['stable','cavalry'],horseArcher:['stable','cavalry']};
+    const producerMap={worker:['town'],militia:['recruitment','barracks'],swordsman:['barracks'],spearman:['barracks'],heavyInfantry:['barracks'],shieldbearer:['barracks'],archer:['archery','barracks'],crossbowman:['archery'],lightCavalry:['stable','cavalry'],heavyCavalry:['stable','cavalry'],horseArcher:['stable','cavalry'],musician:['temple'],monk:['temple'],medic:['infirmary'],catapult:['workshop'],ballista:['workshop'],trebuchet:['workshop'],batteringRam:['workshop']};
     const producerTypes=producerMap[type]||[];
     const building=this.selection.find(e=>this.world.buildings.includes(e)&&e.faction==='player'&&e.complete&&producerTypes.includes(e.type));
     if(!building){this.hud.toast(`Выберите: ${producerTypes.map(t=>BUILDINGS[t].name).join(' / ')}.`);return;}
-    if(!this.canAfford(def.cost)){this.hud.toast('Недостаточно ресурсов.');return;}
+    if(!this.canAfford(this.getUnitCost(type))){this.hud.toast('Недостаточно ресурсов.');return;}
     if(this.population()+this.populationInQueue()+(def.population||1)>this.populationCap()){this.hud.toast('Нет свободного места. Постройте дома.');return;}
-    if(!this.spend(def.cost))return;
+    if(!this.spend(this.getUnitCost(type)))return;
     building.queue.push({type,left:def.trainTime||12,total:def.trainTime||12});
     this.hud.toast(`${def.name}: добавлен в очередь (${def.trainTime||12} сек.).`);
     this.hud.renderCommands();this.hud.updateResources();
+  }
+
+  upgradeSelectedArmor(tier) {
+    const armor = ARMOR_TIERS[tier];
+    if (!armor || tier === 'clothing') return false;
+    const smithy = this.world.buildings.some(building => building.factionId === this.playerFaction && building.type === 'smithy' && building.complete);
+    if (!smithy) { this.hud.toast('Для перевооружения нужна построенная кузница.'); return false; }
+    const units = this.selection.filter(unit => this.world.units.includes(unit) && unit.factionId === this.playerFaction && canUpgradeArmor(unit, tier));
+    if (!units.length) { this.hud.toast('Нет выбранных бойцов, которым подходит это улучшение.'); return false; }
+    const cost = Object.fromEntries(Object.entries(armor.cost).map(([key, amount]) => [key, amount * units.length]));
+    if (!this.canAfford(cost)) { this.hud.toast('Недостаточно ресурсов для перевооружения выбранных бойцов.'); return false; }
+    this.spend(cost);
+    for (const unit of units) { unit.armorTier = tier; unit.armor = armor.armor; }
+    this.hud.toast(`${units.length} бойцов получили: ${armor.label}.`);
+    this.hud.updateResources(); this.hud.renderSelection(); this.hud.renderCommands();
+    return true;
+  }
+
+  commandRepairBuilding() {
+    const building = this.selection.find(entity => this.world.buildings.includes(entity) && entity.factionId === this.playerFaction);
+    if (!building || !building.complete || building.hp >= building.maxHp) return false;
+    const worker = this.world.units.filter(unit => unit.factionId === this.playerFaction && unit.type === 'worker' && unit.alive && ['idle','farm','gather'].includes(unit.order?.type))
+      .sort((a,b)=>Math.hypot(a.x-building.x,a.z-building.z)-Math.hypot(b.x-building.x,b.z-building.z))[0];
+    if (!worker) { this.hud.toast('Нет свободных крестьян для ремонта.'); return false; }
+    worker.order = { type:'repair', target:building };
+    this.hud.toast(`Крестьянин направлен на ремонт: ${BUILDINGS[building.type].name}.`);
+    this.hud.renderSelection(); return true;
+  }
+  updateRepairs(dt) {
+    for (const building of this.world.buildings) {
+      if (!building.complete || building.hp >= building.maxHp) continue;
+      const workers = this.world.units.filter(unit => unit.alive && unit.type==='worker' && unit.factionId===building.factionId && unit.order?.type==='repair' && unit.order.target===building && Math.hypot(unit.x-building.x,unit.z-building.z)<building.radius+unit.radius+3.2);
+      if (!workers.length) continue;
+      const stock = this.getFactionStock(building.factionId);
+      const woodCost = workers.length * dt * .12;
+      if ((stock.wood || 0) < woodCost) continue;
+      stock.wood -= woodCost;
+      const repair = this.getResearchBonuses(building.factionId).repair || 0;
+      building.hp = Math.min(building.maxHp, building.hp + workers.length * 2.2 * dt * (1+repair));
+      if (building.burning && building.hp > building.maxHp * .65) building.burning = false;
+      building.condition = building.burning ? 'burning' : (building.hp >= building.maxHp ? 'normal' : 'damaged');
+      this.world.updateHealth(building);
+      if (building.hp >= building.maxHp) { for (const worker of workers) worker.order={type:'idle'}; if (building.factionId===this.playerFaction) this.hud.toast(`${BUILDINGS[building.type].name}: ремонт завершён.`); }
+    }
+  }
+  updateBuildingConditions(dt) {
+    for (const building of [...this.world.buildings]) {
+      if (!building.burning) continue;
+      building.hp -= dt * 1.25; building.condition='burning'; this.world.updateHealth(building);
+      if (building.hp <= 0) this.applyDamage(building, 1, null);
+    }
   }
 
   focusSelection() { const entities=this.selection.filter(e=>this.world.units.includes(e)||this.world.buildings.includes(e)); if(!entities.length)return; const x=entities.reduce((s,e)=>s+e.x,0)/entities.length,z=entities.reduce((s,e)=>s+e.z,0)/entities.length;this.cameraTarget.set(x,this.terrain.getHeight(x,z),z);this.applyCamera(); }
@@ -807,11 +1786,24 @@ export class Game {
     const b = this.world.buildings.find(b => b.faction === 'player' && b.type === 'town');
     if (b) { this.select([b]); this.cameraTarget.set(b.x, this.terrain.getHeight(b.x, b.z), b.z); this.applyCamera(); }
   }
-  togglePause() { this.paused = !this.paused; this.hud.toast(this.paused ? 'Время остановлено.' : 'Время снова идёт.'); this.hud.updateResources(); }
+  togglePause() {
+    this.paused=!this.paused;
+    const overlay=document.getElementById('pause-overlay');overlay?.classList.toggle('hidden',!this.paused);overlay?.setAttribute('aria-hidden',String(!this.paused));
+    this.hud.toast(this.paused?'Пауза.':'Игра продолжается.');this.hud.updateResources();
+  }
+  openPauseMenu(){if(!this.paused)this.togglePause();else{const overlay=document.getElementById('pause-overlay');overlay?.classList.remove('hidden');overlay?.setAttribute('aria-hidden','false');}}
+  setFrameLimit(value){this.frameLimit=Math.max(0,Math.min(360,Number(value)||0));this.config.clientSettings={...(this.config.clientSettings||{}),fpsLimit:this.frameLimit};}
+  applyGraphicsSettings(settings={}){
+    const quality=settings.graphicsQuality||'medium';
+    const ratio=quality==='low'?Math.min(1,window.devicePixelRatio||1):quality==='high'?Math.min(2,window.devicePixelRatio||1):Math.min(1.5,window.devicePixelRatio||1);
+    this.renderer.setPixelRatio(ratio);this.renderer.shadowMap.enabled=settings.shadows!==false&&quality!=='low';this.renderer.shadowMap.needsUpdate=true;
+    fitRenderer(this.camera,this.renderer,this.viewport);
+    this.setFrameLimit(settings.fpsLimit);document.documentElement.style.setProperty('--ui-scale',String((Number(settings.uiScale)||100)/100));
+  }
   setSpeed(value) { const max = this.config.observerMode ? 128 : 8; this.speed = Math.min(max, normalizeTimeSpeed(value)); this.hud.updateResources(); }
   cycleSpeed(direction = 1) { this.speed = nextTimeSpeed(this.speed, direction, this.config.observerMode ? 128 : 8); this.hud.updateResources(); }
   zoomCamera(delta) { const maxDistance = this.config.observerMode ? this.mapSize * 1.72 : Math.max(170, this.mapSize * .65); this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + delta * .05, 28, maxDistance); this.applyCamera(); }
-  rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .42, 1.48); this.applyCamera(); }
+  rotateCamera(deltaYaw, deltaPitch = 0) { this.cameraYaw += deltaYaw; this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + deltaPitch, .30, 1.568); this.applyCamera(); }
 
   panCamera(right, forward, dt) {
     const speed = 34 * dt * (this.cameraDistance / 80);
