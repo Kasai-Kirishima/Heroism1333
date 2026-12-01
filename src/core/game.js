@@ -18,7 +18,7 @@ import { createSquadGroup, createParentArmyGroup, collectGroupUnitIds, findUnitG
 import { TECHNOLOGIES, createResearchState, startResearch as startTechnologyResearch, advanceResearch, getResearchBonuses, chooseAIResearch } from './research.js';
 import { createDiplomacyState, areDiplomaticEnemies, proposeDiplomacy as proposeDiplomaticAction, sendPigeonMessage as sendPigeonMessageRecord, tickDiplomacyTrade, getDiplomacyPair, getDiplomacyStatusLabel, modifyRelation } from './diplomacy.js';
 import { tickUnitCondition, moraleDamageMultiplier, movementStaminaMultiplier, applyDisease, tickDisease, captureChance, ARMOR_TIERS, canUpgradeArmor, shouldSpreadDisease } from './field-systems.js';
-import { addFoodProduct, consumeFood, spoilFood, executeMarketTrade, getSeasonMovementFactor, getTownSpecializationBonus, TOWN_SPECIALIZATIONS, canUpgradeBuilding, getFactionMechanic, getFactionUnitDamageBonus, getFactionMovementBonus, getFactionAdjustedCost } from './economy-systems.js';
+import { addFoodProduct, depositCarriedResources, consumeFood, spoilFood, executeMarketTrade, getSeasonMovementFactor, getTownSpecializationBonus, TOWN_SPECIALIZATIONS, canUpgradeBuilding, getFactionMechanic, getFactionUnitDamageBonus, getFactionMovementBonus, getFactionAdjustedCost } from './economy-systems.js';
 import { createFarmCycle, setFarmCrop as changeFarmCrop, tickFarmCycle } from './farm-systems.js';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -28,6 +28,7 @@ export class Game {
     this.viewport = viewport;
     this.config = { mapSize: 1024, relief: 64, water: 34, seed: 1333, ...config };
     this.playerFaction = this.config.observerMode ? null : (this.config.playerFaction || 'england');
+    this.gatherPreference = this.config.gatherPreference || 'any';
     this.enemyFaction = this.config.enemyFaction || 'france';
     const setup = createScene(viewport, this.config);
     this.scene = setup.scene; this.camera = setup.camera; this.renderer = setup.renderer; this.sun = setup.sun;
@@ -45,8 +46,13 @@ export class Game {
     if (this.config.observerMode || this.config.noFog) this.fog.disable();
     this.resources = getStartingResources(this.config.startResources || 'normal');
     this.selection = []; this.ghost = null; this.ghostType = null; this.ghostRotation = 0; this.ghostValid = false;
-    this.cameraTarget = new THREE.Vector3(this.config.observerMode ? 0 : this.world.playerStart.x, 0, this.config.observerMode ? 0 : this.world.playerStart.z);
-    this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.43 : 1.39; this.cameraDistance = this.config.observerMode ? Math.max(330, this.mapSize * 1.22) : Math.min(112, Math.max(78, this.mapSize * .31));
+    const observerCenter = this.config.observerMode && this.world.opponentStarts.length
+      ? this.world.opponentStarts.reduce((center,start)=>({x:center.x+start.x/this.world.opponentStarts.length,z:center.z+start.z/this.world.opponentStarts.length}),{x:0,z:0})
+      : null;
+    const initialFocus = this.config.observerMode ? this.terrain.nearestWalkable(observerCenter?.x||0,observerCenter?.z||0) : this.world.playerStart;
+    this.cameraTarget = new THREE.Vector3(initialFocus.x, this.terrain.getHeight(initialFocus.x,initialFocus.z), initialFocus.z);
+    const observerSpan=this.config.observerMode?Math.max(0,...this.world.opponentStarts.map(start=>Math.hypot(start.x-initialFocus.x,start.z-initialFocus.z))):0;
+    this.cameraYaw = 0; this.cameraPitch = this.config.observerMode ? 1.34 : 1.39; this.cameraDistance = this.config.observerMode ? Math.max(245,Math.min(this.mapSize*.78,Math.max(this.mapSize*.28,observerSpan*2.35))) : Math.min(112, Math.max(78, this.mapSize * .31));
     this.paused = false; this.speed = 1; this.trainingMode = this.config.trainingMode === true; this.landscapingTasks = []; this.lastLinePlacement = null; this.elapsed = 0; this.tickTimer = 0; this.uiTimer = 0; this.aiTimer = 0; this.fogTimer = 0;
     this.day = 1; this.year = 1333; this.season = 'Весна'; this.gameOver = false; this.shiftHeld = false;
     this.attackMovePending = false;
@@ -62,7 +68,7 @@ export class Game {
     this.applyCamera(); this.bind();
     this.hud.renderCommands(); this.hud.updateMinimap();
     this.animate = this.animate.bind(this); this.rafId = requestAnimationFrame(this.animate);
-    this.hud.toast('Игра началась.');
+    this.hud.toast(this.config.observerMode ? 'Наблюдение началось. Выбери фракцию в панели ИИ, чтобы следить за её столицей.' : 'Игра началась. Городской центр принимает доставляемые ресурсы — склад не обязателен для первых построек.');
   }
 
   bind() {
@@ -227,7 +233,7 @@ export class Game {
       if (target) {
         const beforeX=u.x,beforeZ=u.z; this.moveToAttackSlot(u, target, dt);
         moving=Math.hypot(u.x-beforeX,u.z-beforeZ)>.001;
-      } else if (['move','attackMove','gather','build','upgrade','farm','patrol','flatten','repair'].includes(order.type)) {
+      } else if (['move','attackMove','gather','deliver','build','upgrade','farm','patrol','flatten','repair'].includes(order.type)) {
         let tx=order.x,tz=order.z,stop=(order.type==='move'||order.type==='attackMove'||order.type==='patrol')?1.0:1.5;
         if(order.type==='patrol'){
           const forwardDistance=Math.hypot(u.x-order.x,u.z-order.z);
@@ -238,11 +244,20 @@ export class Game {
         }
         if (order.type==='gather' && order.target) {
           if (order.target.amount<=0) {
-            const replacement=this.world.findResource(order.target.kind,u.x,u.z);
+            const depletedKind=order.target.kind;
+            if (u.carrying?.amount>0) {
+              if(this.orderWorkerDelivery(u,this.gatherPreference||depletedKind))continue;
+            }
+            const replacement=this.world.findResource(depletedKind,u.x,u.z);
             if(replacement) order.target=replacement; else {u.order={type:'idle'};continue;}
           }
           const node=order.target; const dx=u.x-node.x,dz=u.z-node.z,dist=Math.hypot(dx,dz)||1;
           tx=node.x+dx/dist*(node.radius+.2);tz=node.z+dz/dist*(node.radius+.2);stop=.4;
+        } else if(order.type==='deliver'&&order.target) {
+          const storage=order.target;
+          if(!this.world.buildings.includes(storage)||storage.hp<=0){const replacement=this.nearestStorage(u.factionId,u.x,u.z);if(replacement)order.target=replacement;else{this.depositWorkerCargo(u);u.order={type:'idle'};continue;}}
+          const b=order.target,dx=u.x-b.x,dz=u.z-b.z,dist=Math.hypot(dx,dz)||1;
+          tx=b.x+dx/dist*(b.radius+u.radius+1);tz=b.z+dz/dist*(b.radius+u.radius+1);stop=.45;
         } else if((order.type==='build'||order.type==='upgrade'||order.type==='repair')&&order.target) {
           const b=order.target;
           if(order.type==='build'&&b.complete){u.order={type:'idle'};continue;}
@@ -263,6 +278,7 @@ export class Game {
           moving=Math.hypot(u.x-bx,u.z-bz)>.001;
           const distanceToWork=order.target?Math.hypot(u.x-order.target.x,u.z-order.target.z):Infinity;
           if(order.type==='gather')working=distanceToWork<=2.85;
+          else if(order.type==='deliver'&&order.target)working=distanceToWork<=order.target.radius+u.radius+2.5;
           else if((order.type==='build'||order.type==='upgrade'||order.type==='repair')&&order.target)working=distanceToWork<=order.target.radius+u.radius+3.2;
           else if(order.type==='farm'&&order.target)working=distanceToWork<=order.target.radius+u.radius+2.6;
           else if(order.type==='flatten'&&order.target)working=distanceToWork<=order.target.radius+6;
@@ -1388,20 +1404,56 @@ export class Game {
   economicTick() {
     let gatheredByPlayer = 0;
     for (const u of this.world.units) {
-      if (u.order.type !== 'gather' || !u.order.target || u.type !== 'worker') continue;
+      if (u.type !== 'worker' || !u.alive) continue;
+      if (u.order?.type === 'deliver') {
+        const storage=u.order.target, cargo=u.carrying;
+        if(!cargo?.amount){u.carrying=null;u.order={type:'idle'};continue;}
+        if(!storage||!this.world.buildings.includes(storage)||storage.hp<=0){
+          const replacement=this.nearestStorage(u.factionId,u.x,u.z);
+          if(replacement)u.order.target=replacement;
+          else {
+            const deposited=this.depositWorkerCargo(u);
+            if(u.faction==='player')gatheredByPlayer+=deposited;
+            const resumeKind=u.order.resourceKind&&u.order.resourceKind!=='any'?u.order.resourceKind:cargo.kind;
+            const next=this.world.findResource(resumeKind,u.x,u.z);
+            u.order=next?{type:'gather',target:next}:{type:'idle'};
+          }
+          continue;
+        }
+        if(Math.hypot(storage.x-u.x,storage.z-u.z)<=storage.radius+u.radius+3.2){
+          const deposited=this.depositWorkerCargo(u);
+          if(u.faction==='player')gatheredByPlayer+=deposited;
+          const resumeKind=u.order.resourceKind&&u.order.resourceKind!=='any'?u.order.resourceKind:cargo.kind;
+          const next=this.world.findResource(resumeKind,u.x,u.z);
+          u.order=next?{type:'gather',target:next}:{type:'idle'};
+        }
+        continue;
+      }
+      if (u.order?.type !== 'gather' || !u.order.target) continue;
       const n = u.order.target;
-      if (n.amount <= 0) { const next=this.world.findResource(n.kind,u.x,u.z); if(next)u.order.target=next; else u.order={type:'idle'}; continue; }
-      if (Math.hypot(n.x - u.x, n.z - u.z) < 2.75) {
+      if (n.amount <= 0) {
+        if(u.carrying?.amount>0){
+          if(this.orderWorkerDelivery(u,u.order.resourceKind||this.gatherPreference||n.kind))continue;
+        }
+        const next=this.world.findResource(n.kind,u.x,u.z);if(next)u.order.target=next;else u.order={type:'idle'};
+        continue;
+      }
+      if (Math.hypot(n.x - u.x, n.z - u.z) < 2.85) {
         const bonuses = this.getResearchBonuses(u.factionId);
         const baseAmount = n.kind === 'stone' ? 3 : 4;
-        const amount = Math.min(Math.ceil(baseAmount * (1 + (n.kind === 'wood' ? bonuses.woodGather || 0 : n.kind === 'stone' ? bonuses.stoneGather || 0 : 0))), n.amount); n.amount -= amount;
-        const stock = this.getFactionStock(u.factionId);
+        const capacity=16;
+        const carried=Number(u.carrying?.amount)||0;
+        const amount = Math.min(Math.ceil(baseAmount * (1 + (n.kind === 'wood' ? bonuses.woodGather || 0 : n.kind === 'stone' ? bonuses.stoneGather || 0 : 0))), n.amount, capacity-carried);
+        if(amount<=0){if(!this.orderWorkerDelivery(u,n.kind))u.order={type:'idle'};continue;}
+        n.amount -= amount;
+        if(!u.carrying||u.carrying.kind!==n.kind)u.carrying={kind:n.kind,amount:0};
+        u.carrying.amount+=amount;
         u._scoreGatherProgress = (u._scoreGatherProgress || 0) + amount;
         if (u._scoreGatherProgress >= 30) { const points = Math.floor(u._scoreGatherProgress / 30); u._scoreGatherProgress %= 30; this.recordScore(u.factionId, 'gather', { amount: points, note: 'Собранные ресурсы' }); }
-        if (n.kind === 'food') { addFoodProduct(stock, 'vegetables', amount); }
-        else stock[n.kind] = (stock[n.kind] || 0) + amount;
-        if (u.faction === 'player') gatheredByPlayer += amount;
-        if (n.amount <= 0) { n.mesh.visible = false; u.order = { type: 'idle' }; }
+        if(n.amount<=0)n.mesh.visible=false;
+        if(u.carrying.amount>=capacity-1e-6||n.amount<=0){
+          if(!this.orderWorkerDelivery(u,n.kind))u.order={type:'idle'};
+        }
       }
     }
     if (gatheredByPlayer > 0) this.achievements.record('resourcesGathered', { amount: gatheredByPlayer }, this.achievementContext());
@@ -1456,6 +1508,33 @@ export class Game {
 
   getResearchState(factionId = this.playerFaction) { return this.researchStates.get(factionId) || createResearchState(factionId); }
   getResearchBonuses(factionId = this.playerFaction) { return getResearchBonuses(this.researchStates.get(factionId)); }
+  depositWorkerCargo(unit){
+    if(!unit?.carrying?.amount)return 0;
+    const stock=this.getFactionStock(unit.factionId);
+    const result=depositCarriedResources(stock,unit.carrying);
+    if(!result.ok)return 0;
+    unit.carrying=null;
+    if(unit.faction==='player')this.hud?.updateResources();
+    return result.amount;
+  }
+  orderWorkerDelivery(unit,resumeKind='any'){
+    if(!unit?.carrying?.amount)return false;
+    const storage=this.nearestStorage(unit.factionId,unit.x,unit.z);
+    if(storage){unit.order={type:'deliver',target:storage,resourceKind:resumeKind||unit.carrying.kind};return true;}
+    // A town can be destroyed late in a match; never strand an inventory load because no storehouse remains.
+    const cargoKind=unit.carrying.kind;
+    this.depositWorkerCargo(unit);
+    const nextKind=resumeKind&&resumeKind!=='any'?resumeKind:cargoKind;
+    const next=nextKind?this.world.findResource(nextKind,unit.x,unit.z):null;
+    unit.order=next?{type:'gather',target:next}:{type:'idle'};
+    return false;
+  }
+
+  nearestStorage(factionId,x=0,z=0){
+    // The town centre is the guaranteed starter stockpile; storehouses expand the local network.
+    return this.world.buildings.filter(building=>building.factionId===factionId&&building.complete&&building.hp>0&&['town','storehouse'].includes(building.type))
+      .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0]||null;
+  }
   getFactionStock(factionId) { return factionId === this.playerFaction ? this.resources : this.world.getAIStock(factionId); }
   getInstituteCount(factionId = this.playerFaction) { return this.world.buildings.filter(building => building.factionId === factionId && building.type === 'institute' && building.complete).length; }
   startResearch(techId) {
@@ -1768,16 +1847,44 @@ export class Game {
   cancelBuild() { if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; this.ghostType = null; this.lastLinePlacement=null; this.hud.setStatus('Поселение готово к развитию'); } }
   rotateGhost() { if (!this.ghost) return; this.ghostRotation += Math.PI / 2; this.ghost.rotation.y = this.ghostRotation; }
   issueOrder(unit, order) { unit.order = order; unit.target = order.target || null; }
-  assignGather(unit,node){unit.order={type:'gather',target:node};this.hud.setStatus(`Рабочий направлен: ${node.kind==='wood'?'заготовка дерева':node.kind==='stone'?'добыча камня':node.kind==='gold'?'добыча золота':'сбор пищи'}`);}
+  assignGather(unit,node){
+    if(!unit||!node)return false;
+    if(unit.carrying?.amount>0&&unit.carrying.kind!==node.kind){
+      const ordered=this.orderWorkerDelivery(unit,node.kind);
+      if(ordered){this.hud.setStatus('Сначала доставляем уже собранный груз, затем начнём добывать выбранный ресурс.');this.hud.renderSelection();return true;}
+    }
+    unit.order={type:'gather',target:node};
+    this.hud.setStatus(`Рабочий направлен: ${node.kind==='wood'?'заготовка дерева':node.kind==='stone'?'добыча камня':node.kind==='gold'?'добыча золота':node.kind==='food'?'сбор пищи':`добыча ${node.kind}`}`);
+    return true;
+  }
   assignFarm(unit,farm){unit.order={type:'farm',target:farm};this.hud.setStatus('Крестьянин назначен на ферму.');}
   assignBuild(unit,building){if(!unit||unit.type!=='worker'||!building||building.complete)return false;unit.order={type:'build',target:building};this.hud.setStatus(`Крестьянин направлен на строительство: ${BUILDINGS[building.type].name}.`);this.hud.renderSelection();return true;}
   openBuildMenu() { this.hud.showBuildCatalog = true; this.select([]); this.hud.renderCommands(); this.hud.setStatus('Выберите постройку, затем укажите площадку.'); }
   commandMove() { this.pendingOrder = 'move'; this.hud.toast('Щёлкните правой кнопкой по точке назначения.'); }
   commandPatrol() { this.pendingOrder = 'patrol'; this.hud.toast('Укажите конечную точку патруля. Отряд будет ходить между двумя точками.'); }
-  commandStop() { this.selection.filter(e=>this.world.units.includes(e)&&e.faction==='player').forEach(u=>{u.order={type:'idle'};}); this.pendingOrder=null; this.hud.toast('Приказ отменён. Отряд остановлен.'); this.hud.renderSelection(); }
+  commandStop() { this.selection.filter(e=>this.world.units.includes(e)&&e.faction==='player').forEach(u=>{if(u.type==='worker'&&u.carrying?.amount>0)this.orderWorkerDelivery(u,u.carrying.kind);else u.order={type:'idle'};}); this.pendingOrder=null; this.hud.toast('Приказ отменён. Рабочие с грузом доставят его в город, остальные остановлены.'); this.hud.renderSelection(); }
   commandAttackMove() { this.pendingOrder = 'attackMove'; this.hud.toast('Атака-марш: укажите точку. Отряд будет атаковать встреченных врагов.'); }
   commandHold(){this.pendingOrder=null;this.selection.filter(e=>this.world.units.includes(e)&&e.faction==='player').forEach(u=>u.order={type:'idle'});this.hud.setStatus('Отряд удерживает позицию.');this.hud.renderSelection();}
-  commandGatherClosest(){const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker');if(!workers.length)return;workers.forEach(u=>{const n=this.world.resources.filter(n=>n.amount>0).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];if(n)this.assignGather(u,n);});this.hud.renderSelection();}
+  commandGatherClosest(kind='any'){
+    const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker'&&e.faction==='player'&&e.alive);
+    if(!workers.length)return;
+    this.gatherPreference=kind;
+    let assigned=0,delivering=0;
+    workers.forEach(u=>{
+      // Cargo always goes to the town/storehouse before changing material type.
+      if(u.carrying?.amount>0){
+        if(this.orderWorkerDelivery(u,kind)){delivering++;assigned++;return;}
+      }
+      const options=this.world.resources.filter(node=>node.amount>0&&(kind==='any'||node.kind===kind)).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z));
+      const n=options[0];
+      if(!n)return;
+      this.assignGather(u,n);assigned++;
+    });
+    const label=kind==='any'?'ближайшего ресурса':({wood:'дерева',stone:'камня',gold:'золота',iron:'железа',coal:'угля',food:'пищи'}[kind]||kind);
+    this.hud.setStatus(assigned?`Назначена добыча: ${label}. ${delivering?`${delivering} рабочих сначала доставят уже собранный груз. `:''}Городской центр принимает ресурсы без отдельного склада.`:'Поблизости нет доступного месторождения этого типа.');
+    this.hud.updateResources();
+    this.hud.renderSelection();
+  }
   commandFarmClosest(){const workers=this.selection.filter(e=>this.world.units.includes(e)&&e.type==='worker');const farms=this.world.buildings.filter(b=>b.factionId===this.playerFaction&&['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(b.type)&&b.complete);if(!workers.length||!farms.length){this.hud.toast('Нужны крестьяне и построенное производственное здание.');return;}workers.forEach(u=>{const farm=farms.slice().sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];this.assignFarm(u,farm);});this.hud.renderSelection();}
 
   commandFlatten() {
@@ -2038,7 +2145,7 @@ export class Game {
     const town = this.world.buildings.find(building => building.type === 'town' && building.factionId === factionId);
     if (!town) return;
     this.cameraTarget.set(town.x, this.terrain.getHeight(town.x, town.z), town.z);
-    if (this.config.observerMode) this.cameraDistance = Math.min(this.cameraDistance, Math.max(150, this.mapSize * .24));
+    if (this.config.observerMode) this.cameraDistance = Math.min(this.cameraDistance, Math.max(170, Math.min(420, this.mapSize * .22)));
     this.applyCamera();
   }
 

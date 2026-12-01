@@ -503,3 +503,74 @@
 .market-trade-grid>div{display:grid;grid-template-columns:minmax(0,1fr) 54px 54px;gap:5px;align-items:center;padding:4px 0;border-bottom:1px solid #ffffff12}
 .market-trade-grid>div>span{color:#b8c0b3;font-size:9px}
 .market-trade-grid button:disabled{opacity:.32;cursor:not-allowed}
+
+/* v0.11.1 — observer inspector, fog over water, full command palette and resource logistics */
+#game-shell{grid-template-rows:68px minmax(0,1fr) 202px 25px}
+.command-deck{grid-template-columns:minmax(245px,25%) minmax(0,1fr)}
+.command-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:8px 12px}
+.command-heading{flex:0 0 auto;margin-bottom:7px}
+.command-buttons:not(.build-mode){display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));grid-auto-rows:55px;gap:5px;align-content:start;overflow-y:auto;overflow-x:hidden;min-height:0;max-height:145px;padding:2px 4px 5px 1px}
+.command-buttons:not(.build-mode) .command-button{width:100%;min-width:0;min-height:0;height:53px;padding:4px 6px;flex:none}
+.command-buttons:not(.build-mode) .command-button .cmd-icon{height:22px;font-size:17px}
+.command-buttons:not(.build-mode) .command-button .cmd-icon img{width:22px;height:22px;object-fit:contain}
+.command-buttons:not(.build-mode) .command-button .cmd-name{font-size:8px;line-height:1.08;white-space:normal}
+.command-buttons:not(.build-mode) .command-button .cmd-cost{font-size:7px;line-height:1.05}
+.gather-preference{grid-column:span 2;display:grid;grid-template-columns:minmax(125px,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:3px 7px;padding:5px 7px;border:1px solid #c5b28a33;border-radius:4px;background:#0d191d}
+.gather-preference label{display:flex;align-items:center;gap:7px;min-width:0;color:#d7c69e;font-size:8px;font-weight:800;letter-spacing:.5px}
+.gather-preference select{min-width:0;flex:1;height:27px;padding:0 6px;border:1px solid #bca36b55;border-radius:3px;background:#18272c;color:#e9e2d4;font-size:9px}
+.gather-preference button{height:27px;padding:0 9px;border:1px solid #c9a76a88;border-radius:3px;background:#354239;color:#f0e6ce;font-size:8px;font-weight:800;cursor:pointer}
+.gather-preference small{grid-column:1 / -1;color:#82948a;font-size:7px;letter-spacing:.2px}
+.observer-selected-detail{margin:8px 0;padding:8px;border:1px solid #c9a76a35;background:#0b171bd9;color:#c6c5b5;font-size:9px;line-height:1.45}
+.observer-dashboard-body{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px;min-height:0;flex:1}
+.observer-dashboard-list{min-height:120px;max-height:none;overflow:auto}
+.observer-detail-card{align-self:start;padding:12px;border:1px solid #c9a76a55;background:linear-gradient(145deg,#18272b,#101a1e);color:#d8d0bd;min-height:180px}
+.observer-detail-head{display:flex;gap:10px;align-items:center;padding-bottom:10px;border-bottom:1px solid #c9a76a35}
+.observer-detail-flag{width:35px;height:45px;display:grid;place-items:center;background:#0b1215;border:1px solid #c9a76a55}
+.observer-detail-flag img{max-width:28px;max-height:38px;object-fit:contain}
+.observer-detail-head>div{display:grid;gap:3px;min-width:0}
+.observer-detail-head small{font-size:7px;letter-spacing:1.2px;color:#c5a46b}
+.observer-detail-head strong{font:700 15px Georgia,serif;color:#f1e6d0}
+.observer-detail-head span{font-size:8px;color:#9aab9f}
+.observer-detail-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+.observer-detail-stats>div{display:grid;gap:2px;padding:7px;background:#ffffff08;text-align:center}
+.observer-detail-stats b{font:700 15px Georgia,serif;color:#e5c98f}
+.observer-detail-stats small{font-size:7px;color:#899990}
+.observer-detail-card p{font-size:9px;line-height:1.5;color:#aeb9ad}
+.observer-focus-button{width:100%;padding:8px;border:1px solid #b99a63;background:#293b38;color:#efe2c7;font-size:9px;font-weight:800;cursor:pointer}
+.observer-rank-row.selected{border-color:#d1b278;background:#b28a4b22;box-shadow:inset 3px 0 #d1b278}
+.observer-detail-empty{padding:18px 10px;color:#8f9c94;font-size:10px;line-height:1.6}
+.observer-modal{width:min(1120px,calc(100vw - 28px));max-height:min(84vh,860px);display:flex;flex-direction:column}
+.observer-modal .observer-toolbar{flex:0 0 auto}
+.observer-modal .table-modal-foot{flex:0 0 auto}
+@media(max-width:900px){#game-shell{grid-template-rows:62px minmax(0,1fr) 212px 24px}.command-deck{grid-template-columns:190px minmax(0,1fr)}.observer-dashboard-body{grid-template-columns:minmax(0,1fr) 220px}.command-buttons:not(.build-mode){grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}}
+@media(max-width:680px){#game-shell{grid-template-rows:60px minmax(0,1fr) 228px 23px}.command-deck{grid-template-columns:1fr;grid-template-rows:58px minmax(0,1fr)}.command-panel{padding:5px 7px}.command-buttons:not(.build-mode){grid-template-columns:repeat(auto-fit,minmax(68px,1fr));grid-auto-rows:52px;max-height:150px;gap:4px}.command-buttons:not(.build-mode) .command-button{height:50px}.gather-preference{grid-column:span 2}.observer-dashboard-body{grid-template-columns:1fr;grid-template-rows:minmax(140px,1fr) auto;overflow:auto}.observer-detail-card{min-height:0}.observer-modal{max-height:calc(100dvh - 18px);padding:15px}.observer-modal .observer-toolbar{grid-template-columns:1fr 1fr}.observer-modal .observer-search-label{grid-column:1/-1}}
+
+
+/* v0.11.2 — reliable scroll access for every command and observer row */
+.command-buttons:not(.build-mode){flex:1 1 auto;max-height:none;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#9a8255 #10191e;padding-right:7px;padding-bottom:8px;overscroll-behavior:contain}
+.command-buttons.build-mode{min-height:0;max-height:none;flex:1 1 auto;overflow:hidden}
+.build-catalog-grid{min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#9a8255 #10191e;overscroll-behavior:contain}
+.observer-panel{right:218px;top:68px;bottom:165px;width:min(320px,29vw);max-height:none;display:flex;flex-direction:column;gap:5px;overflow:hidden}
+.observer-compact-list{display:flex;flex-direction:column;gap:4px;min-height:40px;max-height:min(33vh,310px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#90794f #10191e;padding:2px 3px 4px 0}
+.observer-compact-row{display:grid;grid-template-columns:7px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;min-height:36px;padding:5px 7px;border:1px solid #c9a76a2e;border-radius:3px;background:#091419d9;color:#ded6c4;text-align:left;cursor:pointer}
+.observer-compact-row:hover,.observer-compact-row.selected{border-color:#d6b477;background:#c9a76a22}
+.observer-compact-row>i{display:block;width:7px;height:24px;border-radius:3px;background:var(--faction-color,#9b5548)}
+.observer-compact-name{display:grid;gap:2px;min-width:0}
+.observer-compact-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}
+.observer-compact-name small{color:#91a095;font-size:7px}
+.observer-compact-row>b{color:#e6cb92;font:700 12px Georgia,serif}
+.observer-selected-detail{margin:4px 0;padding:7px;font-size:8px;line-height:1.4}
+.observer-open-button{flex:0 0 auto;min-height:30px}
+.command-buttons:not(.build-mode)::-webkit-scrollbar,.build-catalog-grid::-webkit-scrollbar,.observer-compact-list::-webkit-scrollbar{width:8px;height:8px}
+.command-buttons:not(.build-mode)::-webkit-scrollbar-thumb,.build-catalog-grid::-webkit-scrollbar-thumb,.observer-compact-list::-webkit-scrollbar-thumb{border:2px solid #10191e;border-radius:8px;background:#927a4f}
+@media(max-width:900px){.observer-panel{right:8px;top:60px;bottom:170px;width:min(250px,34vw)}}
+@media(max-width:680px){.command-buttons:not(.build-mode){grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:50px;max-height:none;overflow:auto}.command-buttons.build-mode{height:auto;max-height:none;overflow:hidden}.build-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:54px;overflow:auto}.observer-panel{right:7px;top:54px;bottom:154px;width:min(205px,56vw);max-height:none;padding:6px}.observer-compact-list{max-height:22vh}.observer-compact-row{min-height:31px;gap:5px;padding:4px}.observer-compact-name strong{font-size:8px}.observer-selected-detail{font-size:7px}.observer-open-button{font-size:7px}}
+
+
+/* v0.11.3 — accessible command deck and observer panel. */
+@media(min-width:901px){#game-shell{grid-template-rows:68px minmax(0,1fr) 190px 25px}.command-deck{grid-template-columns:220px minmax(0,1fr)}.command-panel{padding:7px 12px}.command-buttons:not(.build-mode){max-height:none;grid-auto-rows:58px;gap:6px}.command-buttons:not(.build-mode) .command-button{height:56px}.observer-panel{right:218px;top:68px;bottom:205px;width:min(320px,29vw)}}
+@media(max-height:760px) and (min-width:901px){#game-shell{grid-template-rows:60px minmax(0,1fr) 172px 23px}.command-buttons:not(.build-mode){grid-auto-rows:48px}.command-buttons:not(.build-mode) .command-button{height:46px}.command-buttons:not(.build-mode) .command-button .cmd-icon{height:18px}.command-buttons:not(.build-mode) .command-button .cmd-name{font-size:7px}}
+.command-panel{min-width:0}.command-buttons:not(.build-mode){overflow-y:auto!important;overflow-x:hidden!important;scrollbar-gutter:stable;overscroll-behavior:contain;scroll-behavior:smooth}.command-buttons:not(.build-mode) .gather-preference{min-height:58px}.command-buttons:not(.build-mode)::after{content:'Прокрутите панель, чтобы увидеть остальные действия';display:block;grid-column:1/-1;padding:3px 7px;color:#b5a78280;font-size:7px;text-align:right;letter-spacing:.25px;pointer-events:none}
+.build-catalog-grid{overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable}.observer-compact-list{overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable}
+@media(max-width:900px){#game-shell{grid-template-rows:62px minmax(0,1fr) 220px 24px}.command-buttons:not(.build-mode){max-height:none;overflow-y:auto!important;overflow-x:hidden!important}.command-buttons:not(.build-mode)::after{position:sticky;bottom:0;background:linear-gradient(90deg,transparent,#10191eea);}}
+@media(max-width:680px){#game-shell{grid-template-rows:60px minmax(0,1fr) 228px 23px}.command-deck{grid-template-rows:58px minmax(0,1fr)}.command-buttons:not(.build-mode){grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:49px;max-height:none;overflow-y:auto!important}.command-buttons:not(.build-mode) .command-button{height:47px}.command-buttons:not(.build-mode)::after{font-size:6px}.gather-preference{grid-column:span 3!important}}

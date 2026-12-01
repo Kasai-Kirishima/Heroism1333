@@ -1,0 +1,27 @@
+HEROIZM 1333 — TEST REPORT 0.11.3
+Build date: 2026-11-30
+
+AUTOMATED TESTS
+Command: node --test tests/*.test.mjs
+Result: 106 passed, 0 failed.
+
+Checks include:
+- Observer configuration: 2–16 locations, player side hidden, per-faction selection, central overview camera.
+- Main menu navigation: sticky back-to-menu control in party settings.
+- Loading overlay and startup error recovery.
+- Bottom command list, build catalog and observer-list scrolling.
+- Worker cargo deposit: material identity is preserved; food deposit updates product inventory and aggregate nutrition; empty cargo is rejected.
+- Town centre/storehouse destination resolution and safe delivery when storage is destroyed.
+- Fog overlay render order and outer ocean coverage above the real ocean mesh surface.
+- Existing AI, faction architecture, game economy, score ledger, map, start configuration and transparent-sprite integrity tests.
+
+STATIC VALIDATION
+- JavaScript syntax validation: node --check on every src/**/*.js file.
+- Local HTTP server response: HTTP 200 for index.html.
+- HTML local asset references and duplicate IDs: covered by project-integrity tests.
+- PNG assets: transparent RGBA sprites and both generated-source manifests covered by project-integrity tests.
+
+RUNTIME LIMITATIONS
+- A complete live 3D session was not verified in this environment: the application imports Three.js from jsDelivr, and this environment could not resolve the external CDN. The loading/error recovery path is present, but this is not claimed as a successful full 3D runtime test.
+- Browser automation was blocked by the execution environment's local-navigation policy. Local HTTP delivery and automated source/regression tests passed.
+- The previously supplied GitHub Pages URL was not readable by the web fetcher in the prior check (Cache miss); remote deployment was not modified or verified.

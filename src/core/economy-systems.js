@@ -24,6 +24,19 @@ export function addFoodProduct(stock, product, amount) {
   return nutrition;
 }
 
+
+/** Deposit a worker's carried load into faction stock without losing its type or nutrition. */
+export function depositCarriedResources(stock, cargo) {
+  if (!stock || !cargo || typeof cargo !== 'object') return { ok: false, amount: 0, kind: null };
+  const amount = Math.max(0, Number(cargo.amount) || 0);
+  const kind = String(cargo.kind || '');
+  if (!amount || !kind) return { ok: false, amount: 0, kind: null };
+  if (kind === 'food') addFoodProduct(stock, 'vegetables', amount);
+  else if (FOOD_PRODUCTS[kind]) addFoodProduct(stock, kind, amount);
+  else stock[kind] = Math.max(0, Number(stock[kind]) || 0) + amount;
+  return { ok: true, amount, kind };
+}
+
 export function consumeFood(stock, amount) {
   const requested = Math.max(0, Number(amount) || 0);
   if (!stock || !requested) return 0;

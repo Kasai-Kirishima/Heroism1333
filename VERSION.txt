@@ -1,7 +1,3 @@
 Heroizm 1333
-Version: 0.11.0
-Build date: 2026-11-30
-Type: browser-based 3D RTS prototype
-Automated tests: 96 passed / 0 failed
-JavaScript syntax: passed
-3D browser smoke test: not verified in the build environment (Three.js CDN DNS unavailable)
+Version: 0.11.3
+Build: 2026-11-30

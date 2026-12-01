@@ -77,7 +77,7 @@ export class HUD {
     document.getElementById('observer-dashboard-open')?.addEventListener('click',()=>this.toggleObserverDashboard(true));
     document.getElementById('observer-dashboard-close')?.addEventListener('click',()=>this.toggleObserverDashboard(false));
     this.observerDashboard?.addEventListener('click',event=>{if(event.target===this.observerDashboard)this.toggleObserverDashboard(false);});
-    this.observerDashboard?.addEventListener('click',event=>{const row=event.target.closest('[data-observer-focus]');if(row){game.focusFaction(row.dataset.observerFocus);this.toggleObserverDashboard(false);}});
+    this.observerDashboard?.addEventListener('click',event=>{const row=event.target.closest('[data-observer-focus]');if(row){this.selectedObserverFaction=row.dataset.observerFocus;game.focusFaction(this.selectedObserverFaction);this.updateObserverDashboard();}});
     ['observer-sort','observer-filter'].forEach(id=>document.getElementById(id)?.addEventListener('change',()=>this.updateObserverDashboard()));
     document.getElementById('observer-search')?.addEventListener('input',()=>this.updateObserverDashboard());
     this.scoreboardOverlay=document.getElementById('scoreboard-overlay');
@@ -155,6 +155,7 @@ export class HUD {
       else if (action === 'build-menu') game.openBuildMenu();
       else if (action === 'focus') game.focusSelection();
       else if (action === 'gather') game.commandGatherClosest();
+      else if (action === 'gather-selected') game.commandGatherClosest(this.commands.querySelector('[data-gather-kind]')?.value || 'any');
       else if (action === 'farm') game.commandFarmClosest();
       else if (action === 'flatten') game.commandFlatten();
       else if (action === 'select-town') game.selectTown();
@@ -188,6 +189,8 @@ export class HUD {
       }
     });
     this.commands.addEventListener('change', event => {
+      const gatherKind=event.target.closest('[data-gather-kind]');
+      if(gatherKind){this.game.gatherPreference=gatherKind.value;return;}
       const mark = event.target.closest('[data-army-group-mark]');
       if (mark) game.toggleArmyGroupMark(mark.dataset.armyGroupMark);
     });
@@ -248,7 +251,10 @@ export class HUD {
     this.observerPanel?.classList.toggle('hidden', !observer);
     this.observerPanel?.addEventListener('click', event => {
       const row = event.target.closest('[data-observer-focus]');
-      if (row) game.focusFaction(row.dataset.observerFocus);
+      if (!row) return;
+      this.selectedObserverFaction = row.dataset.observerFocus;
+      game.focusFaction(this.selectedObserverFaction);
+      this.updateObserverDashboard();
     });
     if (rivalsLabel) rivalsLabel.title = game.world.opponentSettings.map(bot => `${factionLabel(bot.factionId)} · ${{easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'}[bot.difficulty] || 'Средняя'}`).join('\n');
     const speedSelect = document.getElementById('speed-button');
@@ -275,7 +281,7 @@ export class HUD {
     const summary = document.getElementById('observer-summary');
     if (summary) summary.textContent = `Активны: ${activeIds.length}/${this.game.world.opponentFactions.length} · Юниты: ${allUnits.length} · Постройки: ${allBuildings.length}`;
     const list = document.getElementById('observer-rank-list');
-    if (!list) return;
+    const compactList = document.getElementById('observer-compact-list');
     const sort = document.getElementById('observer-sort')?.value || 'score';
     const filter = document.getElementById('observer-filter')?.value || 'all';
     const query = (document.getElementById('observer-search')?.value || '').trim().toLocaleLowerCase('ru');
@@ -295,6 +301,19 @@ export class HUD {
     if (filter === 'naval') rows = rows.filter(row => row.ships > 0 || row.strategy === 'naval');
     if (query) rows = rows.filter(row => factionLabel(row.bot?.factionKey || baseFactionKey(row.factionId)).toLocaleLowerCase('ru').includes(query));
     rows.sort((a,b)=>sort==='name'?factionLabel(a.bot?.factionKey||a.factionId).localeCompare(factionLabel(b.bot?.factionKey||b.factionId),'ru'):sort==='power'?b.power-a.power:sort==='buildings'?b.buildings-a.buildings:b.score-a.score);
+    const selectedId=this.selectedObserverFaction&&activeIds.includes(this.selectedObserverFaction)?this.selectedObserverFaction:(rows[0]?.factionId||activeIds[0]||null);
+    if(selectedId)this.selectedObserverFaction=selectedId;
+    if(compactList) compactList.innerHTML = rows.map((row,index)=>{
+      const key=row.bot?.factionKey||baseFactionKey(row.factionId);
+      const color=`#${(Number(row.bot?.color??0x778899)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
+      const name=row.bot?.randomFaction?`Случайная · ${factionLabel(key)}`:factionLabel(key);
+      return `<button type="button" class="observer-compact-row ${row.factionId===selectedId?'selected':''}" data-observer-focus="${esc(row.factionId)}"><i style="--faction-color:${color}"></i><span class="observer-compact-name"><strong>${esc(name)}</strong><small>${({expansion:'Развитие',economy:'Экономика',military:'Армия',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[row.strategy]||'Баланс'}</small></span><b>${fmt(row.score)}</b></button>`;
+    }).join('') || '<div class="observer-empty">Нет активных цивилизаций.</div>';
+    if (!list) {
+      const selectedCompact=document.getElementById('observer-selected-detail');
+      if(selectedCompact&&!selectedId)selectedCompact.textContent='Нет действующих цивилизаций для просмотра.';
+      return;
+    }
     list.innerHTML = rows.map((row,index)=>{
       const color=`#${(Number(row.bot?.color??0x778899)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
       const difficulty=({easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'})[row.bot?.difficulty]||'Средняя';
@@ -303,7 +322,18 @@ export class HUD {
       return `<button type="button" class="observer-rank-row" data-observer-focus="${esc(row.factionId)}"><span class="observer-rank-number">${index+1}</span><span class="observer-rank-color" style="background:${color}"></span>${flag?`<img src="${flag}" alt="" loading="lazy">`:''}<span class="observer-rank-name"><strong>${esc(label)}</strong><small>${difficulty} · ${strategyLabel}</small></span><span class="observer-rank-power"><b>${fmt(row.score)}</b><small>очков</small></span><span class="observer-rank-power"><b>${row.combat}</b><small>войск · ${row.ships} суд.</small></span><span class="observer-rank-power"><b>${row.buildings}</b><small>зданий</small></span></button>`;
     }).join('') || '<div class="observer-empty">Нет активных фракций, подходящих под фильтр.</div>';
     const detail=document.getElementById('observer-dashboard-summary');
-    if(detail)detail.textContent=`Активно ${activeIds.length} из ${this.game.world.opponentFactions.length} цивилизаций · список обновляется по ходу партии`;
+    if(detail)detail.textContent=`Активно ${activeIds.length} из ${this.game.world.opponentFactions.length} цивилизаций · выбери строку, чтобы следить за столицей и открыть сведения`;
+    const selectedBot=this.game.world.opponentSettings.find(entry=>entry.factionId===selectedId);
+    const selectedUnits=allUnits.filter(unit=>unit.factionId===selectedId);
+    const selectedBuildings=allBuildings.filter(building=>building.factionId===selectedId);
+    const selectedScore=this.game.scores.get(selectedId)?.total||0;
+    const selectedAI=this.game.world.aiByFaction.get(selectedId);
+    const selectedStrategy=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[selectedAI?.strategy]||'Развитие';
+    const selectedName=factionLabel(selectedBot?.factionKey||baseFactionKey(selectedId||''));
+    const detailHtml=selectedId?`<div class="observer-detail-head"><span class="observer-detail-flag"><img src="${FLAG_ASSETS[selectedBot?.factionKey]||''}" alt=""></span><div><small>ВЫБРАННАЯ ЦИВИЛИЗАЦИЯ</small><strong>${esc(selectedName)}</strong><span>${selectedBot?.difficulty==='expert'?'Эксперт':selectedBot?.difficulty==='hard'?'Сложная':selectedBot?.difficulty==='easy'?'Лёгкая':'Средняя'} · ${selectedStrategy}</span></div></div><div class="observer-detail-stats"><div><b>${fmt(selectedScore)}</b><small>очков</small></div><div><b>${selectedUnits.length}</b><small>юнитов</small></div><div><b>${selectedBuildings.length}</b><small>построек</small></div></div><p>${esc(selectedAI?.personality?.label||selectedAI?.personality?.name||'Самостоятельная стратегия')}. Камера закреплена за столицей этой фракции.</p><button type="button" class="observer-focus-button" data-observer-focus="${esc(selectedId)}">⌖ Следить за столицей</button>`:'<div class="observer-detail-empty">Нет действующих цивилизаций для просмотра.</div>';
+    const card=document.getElementById('observer-detail-card');if(card)card.innerHTML=detailHtml;
+    const compact=document.getElementById('observer-selected-detail');if(compact)compact.textContent=selectedId?`Сейчас выбрана: ${selectedName} · ${selectedStrategy} · ${fmt(selectedScore)} очков`:'Активных фракций пока нет.';
+    this.observerDashboard?.querySelectorAll('[data-observer-focus]')?.forEach(button=>button.classList.toggle('selected',button.dataset.observerFocus===selectedId));
   }
 
   toggleScoreboard(open) {
@@ -588,6 +618,7 @@ export class HUD {
 
   taskDescription(entity) {
     const type = entity.order?.type || 'idle';
+    if (type === 'deliver' && entity.carrying) return `Несёт: ${({wood:'древесину',stone:'камень',gold:'золото',iron:'железо',coal:'уголь',food:'пищу'})[entity.carrying.kind]||'ресурс'} · ${Math.floor(entity.carrying.amount)}`;
     if (type === 'gather' && entity.order?.target) {
       const names = { wood: 'древесина', stone: 'камень', gold: 'золото', food: 'пища' };
       return `Добывает: ${names[entity.order.target.kind] || 'ресурс'}`;
@@ -598,7 +629,7 @@ export class HUD {
   }
 
   taskName(type) {
-    return ({ gather: 'Добыча', move: 'Перемещение', attack: 'Бой', attackMove: 'Атака-марш', patrol: 'Патруль', build: 'Строительство', farm: 'Ферма', flatten: 'Разравнивание', idle: 'Ожидание' })[type] || 'Ожидание';
+    return ({ gather: 'Добыча', deliver: 'Доставка ресурсов', move: 'Перемещение', attack: 'Бой', attackMove: 'Атака-марш', patrol: 'Патруль', build: 'Строительство', farm: 'Ферма', flatten: 'Разравнивание', idle: 'Ожидание' })[type] || 'Ожидание';
   }
 
   renderCommands() {
@@ -705,7 +736,7 @@ export class HUD {
           html += this.button('⚐', 'Удерживать', 'H', 'hold', '', true);
         }
         if (workerCount) {
-          html += this.button('🪓', 'Добывать', 'G', 'gather', '', true);
+          html += `<section class="gather-preference"><label>Что добывать<select data-gather-kind aria-label="Тип ресурса для добычи"><option value="any" ${this.game.gatherPreference==='any'?'selected':''}>Ближайший ресурс</option><option value="wood" ${this.game.gatherPreference==='wood'?'selected':''}>Дерево</option><option value="stone" ${this.game.gatherPreference==='stone'?'selected':''}>Камень</option><option value="food" ${this.game.gatherPreference==='food'?'selected':''}>Пища</option><option value="gold" ${this.game.gatherPreference==='gold'?'selected':''}>Золото</option><option value="iron" ${this.game.gatherPreference==='iron'?'selected':''}>Железо</option><option value="coal" ${this.game.gatherPreference==='coal'?'selected':''}>Уголь</option></select></label><button type="button" data-action="gather-selected">Начать добычу</button><small>Груз доставляется в городской центр или склад.</small></section>`;
           html += this.button('🌾', 'На ферму', 'P', 'farm', '', true);
           html += this.button('▱', 'Разровнять', 'L · ПКМ', 'flatten', '', true);
         }

@@ -63,8 +63,9 @@ function renderBotSettings(slots,randomMode){
   opponentBotSettings.innerHTML=slots.map((key,index)=>{
     const storeKey=`slot-${index+1}`;
     const profile=opponentProfiles.get(storeKey)||defaultBotProfile(randomMode?null:key,index);
-    const name=randomMode?`Противник ${index+1} · случайная`:FACTIONS[key]?.name||'Противник';
-    const flag=randomMode?'./assets/ui/minimap-frame.png':(FLAG_ASSETS[key]||FLAG_ASSETS.france);
+    const isRandom=randomMode||key==='random';
+    const name=isRandom?`Противник ${index+1} · случайная`:FACTIONS[key]?.name||'Противник';
+    const flag=isRandom?'./assets/ui/minimap-frame.png':(FLAG_ASSETS[key]||FLAG_ASSETS.france);
     return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${index+1}. ${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label>ХАРАКТЕР ИИ<select data-bot-personality><option value="balanced" ${profile.personality==='balanced'?'selected':''}>Сбалансированный</option><option value="aggressor" ${profile.personality==='aggressor'?'selected':''}>Завоеватель</option><option value="defender" ${profile.personality==='defender'?'selected':''}>Защитник</option><option value="economist" ${profile.personality==='economist'?'selected':''}>Экономист</option><option value="opportunist" ${profile.personality==='opportunist'?'selected':''}>Тактик</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
   }).join('');
 }
@@ -74,9 +75,9 @@ function renderOpponentFactions(preferred=null){
   const randomMode=document.getElementById('random-opponents-check').checked;
   const sortedKeys=[...FACTION_KEYS].sort((a,b)=>FACTIONS[a].name.localeCompare(FACTIONS[b].name,'ru'));
   const requested=Array.isArray(preferred)?preferred:[...opponentSlots];
-  opponentSlots=Array.from({length:count},(_,i)=>FACTIONS[requested[i]]?requested[i]:sortedKeys[(i+1)%sortedKeys.length]);
+  opponentSlots=Array.from({length:count},(_,i)=>(FACTIONS[requested[i]]||requested[i]==='random')?requested[i]:sortedKeys[(i+1)%sortedKeys.length]);
   if(opponentList){
-    opponentList.innerHTML=opponentSlots.map((key,index)=>`<label class="opponent-faction opponent-slot"><span>${index+1}.</span><select data-opponent-faction="${index}" aria-label="Фракция противника ${index+1}" ${randomMode?'disabled':''}>${sortedKeys.map(id=>`<option value="${id}" ${id===key?'selected':''}>${FACTIONS[id].name}</option>`).join('')}</select></label>`).join('');
+    opponentList.innerHTML=opponentSlots.map((key,index)=>`<label class="opponent-faction opponent-slot"><span>${index+1}.</span><select data-opponent-faction="${index}" aria-label="Фракция противника ${index+1}" ${randomMode?'disabled':''}><option value="random" ${key==='random'?'selected':''}>Случайная фракция</option>${sortedKeys.map(id=>`<option value="${id}" ${id===key?'selected':''}>${FACTIONS[id].name}</option>`).join('')}</select></label>`).join('');
   }
   renderBotSettings(opponentSlots,randomMode);
   const mapSize=document.getElementById('map-size-select');
@@ -97,12 +98,17 @@ opponentCount.addEventListener('change',()=>renderOpponentFactions(opponentSlots
 opponentList.addEventListener('change',event=>{
   const select=event.target.closest('select[data-opponent-faction]');
   if(!select)return;
-  const index=Number(select.dataset.opponentFaction);opponentSlots[index]=select.value;
+  readBotSettingsFromDOM();
+  const index=Number(select.dataset.opponentFaction);
+  if(!Number.isInteger(index)||index<0||index>=16)return;
+  opponentSlots[index]=FACTIONS[select.value]||select.value==='random'?select.value:'random';
+  // Keep the user's exact selection; renderBotSettings only refreshes the per-slot controls.
   renderOpponentFactions(opponentSlots);
 });
 opponentBotSettings.addEventListener('change',readBotSettingsFromDOM);
 opponentBotSettings.addEventListener('input',readBotSettingsFromDOM);
 document.getElementById('random-opponents-check').addEventListener('change',()=>renderOpponentFactions(opponentSlots));
+document.getElementById('observer-location-count')?.addEventListener('change',event=>{const value=Math.max(2,Math.min(16,Number(event.target.value)||6));opponentCount.value=String(value);renderOpponentFactions(opponentSlots);const size=document.getElementById('map-size-select');if(value>=10&&Number(size.value)<2048)size.value='2048';});
 document.getElementById('player-color-input').addEventListener('input',()=>{playerColorTouched=true;});
 renderOpponentFactions(['france']);updateFactionDescription();
 function syncSlider(id,outputId,suffix='%'){
@@ -112,8 +118,8 @@ function syncSlider(id,outputId,suffix='%'){
 playerSelect.addEventListener('change',()=>{updateFactionDescription();renderOpponentFactions(opponentSlots);});
 for(const [id,output,suffix] of [['elevation-slider','elevation-value','%'],['relief-slider','relief-value','%'],['lake-count-slider','lake-count-value',''],['lake-size-slider','lake-size-value','%'],['river-count-slider','river-count-value',''],['resources-slider','resources-value','%'],['forest-slider','forest-value','%'],['ui-scale','ui-scale-value','%'],['ui-volume','ui-volume-value','%']])syncSlider(id,output,suffix);
 
-document.getElementById('open-party-settings').addEventListener('click',()=>{observerModePending=false;document.getElementById('observer-mode-note').classList.add('hidden');mainPanel.classList.add('hidden');optionsPanel.classList.add('hidden');settingsPanel.classList.remove('hidden');renderOpponentFactions(opponentSlots);});
-document.getElementById('back-to-factions').addEventListener('click',()=>{settingsPanel.classList.add('hidden');mainPanel.classList.remove('hidden');});
+document.getElementById('open-party-settings').addEventListener('click',()=>{observerModePending=false;document.getElementById('observer-mode-note').classList.add('hidden');document.getElementById('player-faction-settings').classList.remove('hidden');document.getElementById('player-start-settings').classList.remove('hidden');document.getElementById('opponent-count-setting').classList.remove('hidden');document.getElementById('opponent-count-label').textContent='КОЛИЧЕСТВО ПРОТИВНИКОВ';document.getElementById('start-game-button').innerHTML='Начать игру <span>→</span>';mainPanel.classList.add('hidden');optionsPanel.classList.add('hidden');settingsPanel.classList.remove('hidden');renderOpponentFactions(opponentSlots);});
+document.getElementById('back-to-factions').addEventListener('click',()=>{observerModePending=false;settingsPanel.classList.add('hidden');mainPanel.classList.remove('hidden');document.getElementById('observer-mode-note').classList.add('hidden');document.getElementById('player-faction-settings').classList.remove('hidden');document.getElementById('player-start-settings').classList.remove('hidden');document.getElementById('opponent-count-setting').classList.remove('hidden');document.getElementById('opponent-count-label').textContent='КОЛИЧЕСТВО ПРОТИВНИКОВ';document.getElementById('start-game-button').innerHTML='Начать игру <span>→</span>';});
 document.getElementById('open-game-options').addEventListener('click',()=>{mainPanel.classList.add('hidden');settingsPanel.classList.add('hidden');optionsPanel.classList.remove('hidden');});
 document.getElementById('back-from-options').addEventListener('click',()=>{optionsPanel.classList.add('hidden');mainPanel.classList.remove('hidden');});
 document.getElementById('open-achievements-from-menu').addEventListener('click',()=>{const overlay=document.getElementById('achievement-overlay');overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false');renderProfileAchievements();});
@@ -177,15 +183,18 @@ document.getElementById('map-file-input').addEventListener('change',async e=>{
 function currentPartyConfig(mapDataOverride=undefined){
   const randomPlayer=playerSelect.value==='random';
   const selectedPlayerFaction=randomPlayer?randomFrom(FACTION_KEYS):playerSelect.value;
-  const limit=Math.max(1,Math.min(16,Number(opponentCount.value)||1));
+  const observerMode=observerModePending;
+  const observerCount = Number(document.getElementById('observer-location-count')?.value) || 6;
+  const limit=observerMode?Math.max(2,Math.min(16,observerCount)):Math.max(1,Math.min(16,Number(opponentCount.value)||1));
   const randomOpponents=document.getElementById('random-opponents-check').checked;
-  const slots=Array.from({length:limit},(_,i)=>opponentSlots[i]||'france');
-  const opponentFactions=randomOpponents?Array.from({length:limit},()=>randomFrom(FACTION_KEYS)):slots;
+  const selectedFromUI=checkedOpponentKeys();
+  const chosenSlots=selectedFromUI.length?selectedFromUI:opponentSlots;
+  const slots=Array.from({length:limit},(_,i)=>chosenSlots[i]||opponentSlots[i]||'france');
+  const opponentFactions=slots.map(slot=>(randomOpponents||slot==='random')?randomFrom(FACTION_KEYS):slot);
   const seed=Math.max(1,Math.floor(Number(document.getElementById('map-seed-input').value)||makeRandomSeed()));
   document.getElementById('map-seed-input').value=String(seed);
   const clientSettings=(()=>{try{return JSON.parse(localStorage.getItem('heroism1333-settings')||'null')||readClientSettings();}catch{return readClientSettings();}})();
-  const opponentSettings=opponentFactions.map((factionId,index)=>{const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(randomOpponents?null:factionId,index);return {factionId,randomFaction:randomOpponents,difficulty:profile.difficulty,personality:profile.personality||'balanced',color:profile.color};});
-  const observerMode=observerModePending;
+  const opponentSettings=opponentFactions.map((factionId,index)=>{const wasRandom=randomOpponents||slots[index]==='random';const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(wasRandom?null:factionId,index);return {factionId,randomFaction:wasRandom,difficulty:profile.difficulty,personality:profile.personality||'balanced',color:profile.color};});
   const size=Math.max(Number(document.getElementById('map-size-select').value),limit>=10?2048:512);
   document.getElementById('map-size-select').value=String(size);
   return {
@@ -197,31 +206,79 @@ function currentPartyConfig(mapDataOverride=undefined){
     riverCount:Number(document.getElementById('river-count-slider').value),resourceDensity:Number(document.getElementById('resources-slider').value),forestDensity:Number(document.getElementById('forest-slider').value),
     startHour:document.getElementById('start-time-select').value==='random'?Math.floor(Math.random()*24):Number(document.getElementById('start-time-select').value),
     startWeather:document.getElementById('start-weather-select').value,
-    startArmy:document.getElementById('start-army-check').checked || document.getElementById('start-army-size-select').value!=='none',
-    startArmyLevel:document.getElementById('start-army-size-select').value==='none'&&document.getElementById('start-army-check').checked?'small':document.getElementById('start-army-size-select').value,
-    startWorkers:Number(document.getElementById('start-workers-select').value)||2,startBuildingPreset:document.getElementById('start-building-preset').value,startResources:document.getElementById('start-resources-select').value,
+    startArmy:!observerMode&&(document.getElementById('start-army-check').checked || document.getElementById('start-army-size-select').value!=='none'),
+    startArmyLevel:observerMode?'none':(document.getElementById('start-army-size-select').value==='none'&&document.getElementById('start-army-check').checked?'small':document.getElementById('start-army-size-select').value),
+    startWorkers:observerMode?2:(Number(document.getElementById('start-workers-select').value)||2),startBuildingPreset:observerMode?'minimal':document.getElementById('start-building-preset').value,startResources:observerMode?'normal':document.getElementById('start-resources-select').value,
     enemyStartWorkers:Number(document.getElementById('enemy-start-workers-select').value)||2,enemyStartBuildingPreset:document.getElementById('enemy-start-building-preset').value,enemyStartResources:document.getElementById('enemy-start-resources-select').value,enemyStartArmyLevel:document.getElementById('enemy-start-army-size-select').value,
     mapData:mapDataOverride===undefined?loadedMapData:mapDataOverride,clientSettings,opponentCount:limit
   };
 }
+let loadingTimer=null;
+function showLoading(status='Подготовка мира…',stage='Создание локации',progress=8){
+  const overlay=document.getElementById('loading-overlay');
+  overlay.classList.remove('hidden');overlay.setAttribute('aria-busy','true');
+  document.getElementById('loading-status').textContent=status;
+  document.getElementById('loading-stage').textContent=stage;
+  document.getElementById('loading-percent').textContent=`${progress}%`;
+  document.getElementById('loading-progress').style.width=`${progress}%`;
+  let value=progress;
+  clearInterval(loadingTimer);
+  loadingTimer=setInterval(()=>{value=Math.min(92,value+Math.max(.4,(92-value)*.07));document.getElementById('loading-progress').style.width=`${value}%`;document.getElementById('loading-percent').textContent=`${Math.round(value)}%`;},180);
+}
+function hideLoading(){clearInterval(loadingTimer);loadingTimer=null;const overlay=document.getElementById('loading-overlay');if(!overlay)return;document.getElementById('loading-progress').style.width='100%';document.getElementById('loading-percent').textContent='100%';overlay.setAttribute('aria-busy','false');window.setTimeout(()=>overlay.classList.add('hidden'),220);}
 async function startGame(mapDataOverride=undefined, configOverride=null){
   if(activeGame){activeGame.dispose?.();activeGame=null;document.getElementById('continue-game-button').disabled=true;}
   const config=configOverride || currentPartyConfig(mapDataOverride);
-  if(!config.opponentFactions.length){document.getElementById('start-error').textContent='Выберите хотя бы одного противника.';return;}
+  if(!config.opponentFactions?.length){document.getElementById('start-error').textContent='Выберите хотя бы одну фракцию.';return;}
+  if(config.observerMode&&config.opponentFactions.length<2){document.getElementById('start-error').textContent='Для наблюдения нужны минимум две локации / фракции.';return;}
   document.getElementById('start-error').textContent='';
   const button=document.getElementById('start-game-button');button.disabled=true;button.textContent='Загрузка…';
+  showLoading(config.observerMode?'Создаём локации и размещаем цивилизации…':'Подготавливаем поселение…','Загрузка мира',12);
   try{
-    const {Game}=await import('./core/game.js');menu.classList.add('start-screen-hidden');gameShell.classList.remove('game-shell-start-hidden');
-    activeGame=new Game(viewport,config);document.getElementById('continue-game-button').disabled=false;
-  }catch(error){console.error('Heroizm 1333 failed to start:',error);menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');document.getElementById('start-error').textContent=`Не удалось запустить игру: ${String(error?.message||error)}`;button.disabled=false;button.innerHTML='Начать игру <span>→</span>';}
+    document.getElementById('loading-status').textContent='Подключение графического движка…';
+    document.getElementById('loading-stage').textContent='Подготовка сцены';
+    const {Game}=await import('./core/game.js');
+    document.getElementById('loading-status').textContent='Генерация рельефа, водоёмов и ресурсов…';
+    document.getElementById('loading-stage').textContent='Создание карты';
+    document.getElementById('loading-progress').style.width='36%';document.getElementById('loading-percent').textContent='36%';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    document.getElementById('loading-status').textContent='Размещение столиц, рабочих и инфраструктуры…';
+    document.getElementById('loading-stage').textContent='Создание цивилизаций';
+    document.getElementById('loading-progress').style.width='68%';document.getElementById('loading-percent').textContent='68%';
+    menu.classList.add('start-screen-hidden');gameShell.classList.remove('game-shell-start-hidden');
+    activeGame=new Game(viewport,config);
+    document.getElementById('loading-status').textContent='Настройка интерфейса и тумана войны…';
+    document.getElementById('loading-stage').textContent='Финальная подготовка';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    document.getElementById('loading-status').textContent='Мир готов. Добро пожаловать!';
+    document.getElementById('loading-stage').textContent='Запуск интерфейса';
+    hideLoading();document.getElementById('continue-game-button').disabled=false;
+  }catch(error){
+    console.error('Heroizm 1333 failed to start:',error);activeGame?.dispose?.();activeGame=null;
+    menu.classList.remove('start-screen-hidden');gameShell.classList.add('game-shell-start-hidden');
+    const reason=String(error?.message||error||'неизвестная ошибка');
+    document.getElementById('start-error').textContent=`Не удалось создать мир: ${reason}. Проверьте интернет-соединение (графический модуль загружается отдельно) и повторите запуск.`;
+    hideLoading();button.disabled=false;button.innerHTML=config.observerMode?'Запустить наблюдение':'Начать игру <span>→</span>';
+  }
 }
 document.getElementById('start-game-button').addEventListener('click',()=>startGame());
 
 document.getElementById('start-observer-button').addEventListener('click',()=>{
   observerModePending=true;
-  opponentCount.value='10';
-  document.getElementById('random-opponents-check').checked=true;
+  const countSelect=document.getElementById('observer-location-count');
+  const initialCount=Math.max(2,Number(countSelect?.value)||6);
+  opponentCount.value=String(initialCount);
+  if(opponentSlots.length<initialCount) opponentSlots=[...opponentSlots,'france','hre','venice','horde','byzantium','yuan','england','novgorod','scotland','mamluks','serbia','georgia','norway','poland','genoa','kamakura'].slice(0,initialCount);
+  // Keep the global random switch off: each location can be selected manually,
+  // and individual slots still offer their own Random option.
+  document.getElementById('random-opponents-check').checked=false;
+  countSelect.value=String(initialCount);
   document.getElementById('observer-mode-note').classList.remove('hidden');
+  document.getElementById('observer-mode-note').setAttribute('aria-live','polite');
+  document.getElementById('player-faction-settings').classList.add('hidden');
+  document.getElementById('player-start-settings').classList.add('hidden');
+  document.getElementById('opponent-count-setting').classList.add('hidden');
+  document.getElementById('opponent-count-label').textContent='КОЛИЧЕСТВО ЛОКАЦИЙ';
   document.getElementById('start-army-check').checked=false;
   document.getElementById('start-army-size-select').value='none';
   mainPanel.classList.add('hidden');settingsPanel.classList.remove('hidden');optionsPanel.classList.add('hidden');

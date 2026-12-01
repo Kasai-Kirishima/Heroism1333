@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addFoodProduct, consumeFood, spoilFood, dynamicMarketPrice, executeMarketTrade,
+  addFoodProduct, depositCarriedResources, consumeFood, spoilFood, dynamicMarketPrice, executeMarketTrade,
   getSeasonMovementFactor, getTownSpecializationBonus, canUpgradeBuilding,
   getFactionMechanic, getFactionUnitDamageBonus, getFactionMovementBonus, getFactionAdjustedCost
 } from '../src/core/economy-systems.js';
@@ -76,4 +76,29 @@ test('faction mechanics grant clear but bounded gameplay differences', () => {
   assert.ok(getFactionAdjustedCost('lithuania', { wood: 100 }, 'building').wood < 100);
   assert.ok(getFactionAdjustedCost('teutons', { wood: 100 }, 'building').wood > 100);
   assert.ok(getFactionAdjustedCost('yuan', { food: 100 }, 'unit', 'militia').food < 100);
+});
+
+
+test('worker deposits preserve gathered material types in shared town stock', () => {
+  const stock = { wood: 0, stone: 5, gold: 2 };
+  const result = depositCarriedResources(stock, { kind: 'wood', amount: 12 });
+  assert.deepEqual(result, { ok: true, amount: 12, kind: 'wood' });
+  assert.equal(stock.wood, 12);
+  assert.equal(stock.stone, 5);
+  assert.equal(stock.gold, 2);
+});
+
+test('worker food cargo updates both vegetable inventory and nutrition', () => {
+  const stock = { food: 0, vegetables: 0 };
+  const result = depositCarriedResources(stock, { kind: 'food', amount: 10 });
+  assert.equal(result.ok, true);
+  assert.equal(stock.vegetables, 10);
+  assert.ok(stock.food > 0, 'deposited food must become usable nutrition');
+});
+
+test('invalid or empty worker cargo cannot create resources', () => {
+  const stock = { wood: 4 };
+  assert.equal(depositCarriedResources(stock, null).ok, false);
+  assert.equal(depositCarriedResources(stock, { kind: 'wood', amount: 0 }).ok, false);
+  assert.equal(stock.wood, 4);
 });

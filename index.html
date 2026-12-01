@@ -18,19 +18,30 @@
   </script>
 </head>
 <body>
+  <section id="loading-overlay" class="loading-overlay hidden" aria-live="polite" aria-busy="true">
+    <div class="loading-backdrop"></div>
+    <div class="loading-card">
+      <div class="loading-sigil">H</div>
+      <div class="loading-kicker">СРЕДНЕВЕКОВАЯ СТРАТЕГИЯ</div>
+      <h1>HEROIZM <em>1333</em></h1>
+      <p id="loading-status">Подготовка мира…</p>
+      <div class="loading-track"><i id="loading-progress"></i></div>
+      <div class="loading-meta"><span id="loading-stage">Создание локации</span><span id="loading-percent">0%</span></div>
+    </div>
+  </section>
   <div id="start-screen" class="start-screen">
     <div class="start-backdrop"></div>
     <div class="start-layout start-layout-single">
-      <header class="start-brand"><div class="start-sigil">H</div><div><div class="start-title">HEROISM <span>1333</span></div><div class="start-subtitle">НОВАЯ ПАРТИЯ</div></div></header>
+      <header class="start-brand"><div class="start-sigil">H</div><div><div class="start-title">HEROIZM <span>1333</span></div><div class="start-subtitle">НОВАЯ ПАРТИЯ</div></div></header>
       <section class="start-card">
         <div id="party-main-panel">
           <div class="start-kicker">СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
-          <h1>HEROISM <em>1333</em></h1>
-          <div class="start-settings">
-            <label>ВАША ФРАКЦИЯ<select id="faction-select"></select></label>
-            <div class="faction-emblem-preview"><img id="faction-flag-preview" src="./assets/flags/england.png" alt="Знамя фракции"><div><strong id="faction-name-preview">Англия</strong><span>Знамя выбранной фракции</span></div></div>
-            <label class="color-setting">ЦВЕТ ВАШЕЙ АРМИИ<input id="player-color-input" type="color" value="#4b7187"></label>
-            <div class="start-faction-description" id="faction-description"></div>
+          <h1>HEROIZM <em>1333</em></h1>
+          <div class="main-menu-intro">
+            <div class="main-menu-emblem">⚜</div>
+            <h2>Постройте своё королевство</h2>
+            <p>Начните новую партию, продолжите сохранённую хронику или наблюдайте за развитием цивилизаций под управлением ИИ.</p>
+            <div class="main-menu-highlights"><span>23 цивилизации</span><span>Свободное строительство</span><span>Живой мир</span></div>
           </div>
           <div class="start-actions start-menu-actions">
             <button id="continue-game-button" class="start-play" disabled>Продолжить <span>↗</span></button><button id="open-party-settings" class="start-play">Новая партия <span>→</span></button>
@@ -42,12 +53,26 @@
         </div>
 
         <div id="party-settings-panel" class="hidden">
+          <div class="party-sticky-head"><button id="back-to-factions" class="start-back-button" type="button">← Назад в главное меню</button><span class="party-sticky-title">HEROIZM 1333 · НАСТРОЙКА ПАРТИИ</span></div>
           <div class="start-kicker">ПАРАМЕТРЫ МАТЧА</div>
           <h1>Настройки <em>партии</em></h1>
+          <section id="player-faction-settings" class="party-start-group">
+            <div class="party-section-title">Ваша цивилизация</div>
+            <div class="player-faction-setup">
+              <div class="player-faction-controls">
+                <label>ВАША ФРАКЦИЯ<select id="faction-select"></select></label>
+                <label class="color-setting">ЦВЕТ ВАШЕЙ АРМИИ<input id="player-color-input" type="color" value="#4b7187"></label>
+                <div class="start-faction-description" id="faction-description"></div>
+              </div>
+              <div class="faction-emblem-preview"><img id="faction-flag-preview" src="./assets/flags/england.png" alt="Знамя фракции"><div><strong id="faction-name-preview">Англия</strong><span>Знамя выбранной фракции</span></div></div>
+            </div>
+          </section>
           <div class="start-settings">
             <div class="party-section-title">Противники</div>
-            <label>КОЛИЧЕСТВО ПРОТИВНИКОВ<select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противников</option><option value="3">3 противников</option><option value="4">4 противников</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option><option value="9">9 противников</option><option value="10">10 противников</option><option value="11">11 противников</option><option value="12">12 противников</option><option value="13">13 противников</option><option value="14">14 противников</option><option value="15">15 противников</option><option value="16">16 противников</option></select></label>
-            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайная фракция для каждого слота</label><div class="party-note">Фракции можно повторять. Сложность и цвет задаются отдельно для каждого ИИ.</div><div id="observer-mode-note" class="party-note hidden">Режим наблюдателя: нет игрока и тумана войны.</div>
+            <label id="opponent-count-setting"><span id="opponent-count-label">КОЛИЧЕСТВО ПРОТИВНИКОВ</span><select id="opponent-count"><option value="1" selected>1 противник</option><option value="2">2 противников</option><option value="3">3 противников</option><option value="4">4 противников</option><option value="5">5 противников</option><option value="6">6 противников</option><option value="7">7 противников</option><option value="8">8 противников</option><option value="9">9 противников</option><option value="10">10 противников</option><option value="11">11 противников</option><option value="12">12 противников</option><option value="13">13 противников</option><option value="14">14 противников</option><option value="15">15 противников</option><option value="16">16 противников</option></select></label>
+            <label class="random-opponents-toggle"><input id="random-opponents-check" type="checkbox"> Случайная фракция для каждого слота</label><div class="party-note">Фракции можно повторять. Сложность и цвет задаются отдельно для каждого ИИ.</div><div id="observer-mode-note" class="party-note observer-setup-note hidden">Режим наблюдателя: игрока нет. Выбери число локаций и фракции, за которыми хочешь следить.
+              <label class="observer-location-setting">КОЛИЧЕСТВО ЛОКАЦИЙ / ФРАКЦИЙ<select id="observer-location-count"><option value="2">2 локации</option><option value="3">3 локации</option><option value="4">4 локации</option><option value="5">5 локаций</option><option value="6" selected>6 локаций</option><option value="8">8 локаций</option><option value="10">10 локаций</option><option value="12">12 локаций</option><option value="16">16 локаций</option></select></label>
+            </div>
             <div id="opponent-factions-list" class="opponent-factions-list"></div>
             <div id="opponent-bot-settings" class="opponent-bot-settings" aria-label="Настройки каждого противника"></div>
             <div class="party-section-title">Генерация карты</div>
@@ -70,6 +95,7 @@
               <label>ПЛОТНОСТЬ ЛЕСОВ <span id="forest-value">100%</span><input id="forest-slider" type="range" min="10" max="300" value="100"></label>
             </div>
             </div>
+            <section id="player-start-settings" class="party-start-group">
             <div class="party-section-title">Стартовые условия · ваша сторона</div>
             <div class="start-setting-row">
               <label>РАБОЧИЕ НА СТАРТЕ<select id="start-workers-select"><option value="2" selected>2 · минимум</option><option value="3">3</option><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option></select></label>
@@ -80,6 +106,8 @@
               <label>СТАРТОВАЯ АРМИЯ<select id="start-army-size-select"><option value="none" selected>Нет · только рабочие</option><option value="militia">Ополчение</option><option value="small">Небольшая</option><option value="standard">Стандартная</option><option value="large">Большая</option></select></label>
             </div>
             <label class="random-opponents-toggle"><input id="start-army-check" type="checkbox"> Совместимость: начать с небольшой армией</label>
+            </section>
+            <section id="ai-start-settings" class="party-start-group">
             <div class="party-section-title">Стартовые условия · противники ИИ</div>
             <div class="start-setting-row">
               <label>РАБОЧИЕ У ИИ<select id="enemy-start-workers-select"><option value="2" selected>2 · минимум</option><option value="3">3</option><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option></select></label>
@@ -89,11 +117,11 @@
               <label>РЕСУРСЫ У ИИ<select id="enemy-start-resources-select"><option value="none">Нет · добывать с нуля</option><option value="limited">Скудные</option><option value="normal" selected>Обычные</option><option value="abundant">Богатые</option></select></label>
               <label>АРМИЯ У ИИ<select id="enemy-start-army-size-select"><option value="none" selected>Нет · только рабочие</option><option value="militia">Ополчение</option><option value="small">Небольшая</option><option value="standard">Стандартная</option><option value="large">Большая</option></select></label>
             </div>
+            </section>
           </div>
           <label class="map-upload-label">ЗАГРУЗИТЬ СВОЮ КАРТУ (JSON)<input id="map-file-input" type="file" accept="application/json,.json"></label>
           <div id="loaded-map-label" class="loaded-map-label">Выберите параметры генерации или загрузите свою карту.</div>
           <div class="start-actions"><button id="start-game-button" class="start-play">Начать игру <span>→</span></button><button id="random-seed-button" class="start-random">Новая карта</button></div>
-          <button id="back-to-factions" class="start-back-button">← Назад к выбору фракции</button>
         </div>
         <div id="game-options-panel" class="hidden">
           <div class="start-kicker">ПАРАМЕТРЫ КЛИЕНТА</div>
@@ -108,7 +136,7 @@
           <div class="start-actions"><button id="save-game-options" class="start-play">Сохранить</button></div>
           <button id="back-from-options" class="start-back-button">← Назад в меню</button>
         </div>
-        <div id="start-error" class="start-error"></div>
+        <div id="start-error" class="start-error" role="alert" aria-live="assertive"></div>
       </section>
       <div class="start-footnote"><span>HEROIZM 1333</span><span>ОДИНОЧНАЯ ПЕСОЧНИЦА</span></div>
     </div>
@@ -156,9 +184,9 @@
     <header class="topbar">
       <div class="brand-lockup">
         <div class="brand-mark">H</div>
-        <div><div class="brand-name">HEROISM <span>1333</span></div><div class="brand-subtitle">ХРОНИКИ ПОГРАНИЧЬЯ</div></div>
+        <div><div class="brand-name">HEROIZM <span>1333</span></div><div class="brand-subtitle">ХРОНИКИ ПОГРАНИЧЬЯ</div></div>
       </div>
-      <div class="resource-strip" id="resource-strip" aria-label="Ресурсы"></div>
+      <div class="resource-strip" id="resource-strip" aria-label="Ресурсы" title="Ресурсы автоматически доставляются в городской центр. Склад увеличивает локальные возможности хранения."></div>
       <div class="top-actions">
         <div class="player-faction-chip" title="Ваша фракция"><img id="top-faction-flag" src="./assets/flags/england.png" alt=""><i id="top-faction-color-dot" aria-label="Цвет армии"></i><strong id="top-faction-name">Англия</strong></div>
         <span id="fps-counter" class="fps-counter" title="Частота кадров">FPS: --</span>
@@ -181,6 +209,8 @@
       <aside id="observer-panel" class="observer-panel hidden" aria-label="Наблюдение за ИИ">
         <div class="observer-panel-head"><div><span class="observer-kicker">РЕЖИМ НАБЛЮДАТЕЛЯ</span><strong>Мониторинг цивилизаций</strong></div><span class="observer-live-dot"></span></div>
         <div class="observer-summary" id="observer-summary">Подготовка мира…</div>
+        <div id="observer-compact-list" class="observer-compact-list" aria-label="Активные цивилизации"></div>
+        <div id="observer-selected-detail" class="observer-selected-detail">Выбери цивилизацию выше, чтобы посмотреть её показатели и переместить камеру.</div>
         <button class="observer-open-button" id="observer-dashboard-open">Открыть панель ИИ · список, фильтры и порядок ↗</button>
       </aside>
       <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span></div>
@@ -279,7 +309,7 @@
     <div class="table-modal observer-modal" role="dialog" aria-modal="true" aria-labelledby="observer-heading">
       <header class="table-modal-head"><div><div class="eyebrow">ЖИВОЙ МОНИТОРИНГ</div><h2 id="observer-heading">Наблюдение за ИИ</h2><p id="observer-dashboard-summary">Активные фракции · состояние · очки · стратегия</p></div><button class="close-button" id="observer-dashboard-close" aria-label="Закрыть">×</button></header>
       <div class="observer-toolbar"><label>Сортировка<select id="observer-sort"><option value="score">По очкам</option><option value="power">По военной силе</option><option value="buildings">По числу зданий</option><option value="name">По названию</option></select></label><label>Фильтр<select id="observer-filter"><option value="all">Все активные</option><option value="military">Есть армия</option><option value="economy">Развивают экономику</option><option value="naval">Морская стратегия</option></select></label><label class="observer-search-label">Поиск<input id="observer-search" type="search" placeholder="Название цивилизации"></label></div>
-      <div id="observer-rank-list" class="observer-rank-list observer-dashboard-list"></div>
+      <div class="observer-dashboard-body"><div id="observer-rank-list" class="observer-rank-list observer-dashboard-list"></div><aside id="observer-detail-card" class="observer-detail-card"><div class="observer-detail-empty">Выбери фракцию в списке, чтобы увидеть подробную информацию.</div></aside></div>
       <footer class="table-modal-foot"><span>Выбывшие цивилизации скрыты из активного списка.</span><span>Выберите строку, чтобы переместить камеру к столице.</span></footer>
     </div>
   </section>

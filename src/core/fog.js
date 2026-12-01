@@ -12,14 +12,16 @@ export class FogOfWar {
     this.lastSources = [];
     this.mesh = this.createMesh();
     this.scene.add(this.mesh);
+    this.oceanBorderFog = this.createOceanBorderFog();
+    if(this.oceanBorderFog)this.scene.add(this.oceanBorderFog);
     this.update(true);
   }
 
   coverHeight(x, z) {
     const radius = this.cell * .52;
-    let top = this.terrain.getHeight(x, z);
+    let top = Math.max(this.terrain.getHeight(x, z), Number(this.terrain.seaLevel)||0);
     for (const [dx,dz] of [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]]) top = Math.max(top, this.terrain.getHeight(x + dx*radius, z + dz*radius));
-    return top + 2.2;
+    return top + 8.0;
   }
 
   createMesh() {
@@ -51,11 +53,34 @@ export class FogOfWar {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeVertexNormals();
-    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'Fog of war';
-    mesh.renderOrder = 12;
+    mesh.renderOrder = 30000;
     mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  createOceanBorderFog() {
+    // The ocean surface extends beyond the playable terrain square; cover that outer band too.
+    if(!this.terrain.oceanMesh)return null;
+    const inner=this.terrain.half,outer=this.terrain.size*.9,oceanY=Number(this.terrain.oceanMesh.position?.y??-1.35),y=oceanY+2.0;
+    const corners=[
+      [-outer,y,-outer],[outer,y,-outer],[outer,y,-inner],[-outer,y,-inner],
+      [-outer,y,inner],[outer,y,inner],[outer,y,outer],[-outer,y,outer],
+      [-outer,y,-inner],[-inner,y,-inner],[-inner,y,inner],[-outer,y,inner],
+      [inner,y,-inner],[outer,y,-inner],[outer,y,inner],[inner,y,inner]
+    ];
+    const positions=corners.flat();
+    const indices=[0,1,2,0,2,3,4,5,6,4,6,7,8,9,10,8,10,11,12,13,14,12,14,15];
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geometry.setIndex(indices);
+    const material=new THREE.MeshBasicMaterial({color:0x020609,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.name='Fog of war · open ocean border';
+    mesh.renderOrder=30001;
+    mesh.frustumCulled=false;
     return mesh;
   }
 
@@ -76,12 +101,14 @@ export class FogOfWar {
     this.enabled = false;
     this.state.fill(2);
     this.mesh.visible = false;
+    if(this.oceanBorderFog)this.oceanBorderFog.visible=false;
     this.applyEntityVisibility();
   }
 
   enable() {
     this.enabled = true;
     this.mesh.visible = true;
+    if(this.oceanBorderFog)this.oceanBorderFog.visible=true;
     this.update(true);
   }
 
@@ -89,10 +116,12 @@ export class FogOfWar {
     if (!this.enabled) {
       this.state.fill(2);
       this.mesh.visible = false;
+      if(this.oceanBorderFog)this.oceanBorderFog.visible=false;
       this.applyEntityVisibility();
       return;
     }
     this.mesh.visible = true;
+    if(this.oceanBorderFog)this.oceanBorderFog.visible=true;
     const sources = this.sources();
     const r = this.resolution, half = this.terrain.half, cell = this.cell;
     const visible = new Uint8Array(this.state.length);
@@ -196,5 +225,6 @@ export class FogOfWar {
   dispose() {
     this.scene.remove(this.mesh);
     this.mesh.geometry.dispose(); this.mesh.material.dispose();
+    if(this.oceanBorderFog){this.scene.remove(this.oceanBorderFog);this.oceanBorderFog.geometry.dispose();this.oceanBorderFog.material.dispose();}
   }
 }

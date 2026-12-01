@@ -50,7 +50,10 @@ test('observer mode disables fog mesh and exposes all explored cells', async () 
 test('observer mode keeps distant resources and terrain props visible in the overview', async () => {
   const source = await (await import('node:fs/promises')).readFile(new URL('../src/core/game.js', import.meta.url), 'utf8');
   assert.match(source, /this\.config\.observerMode\s*\?\s*Math\.max\(this\.mapSize\s*\*\s*1\.02,\s*this\.cameraDistance\s*\*\s*1\.35\)/);
-  assert.match(source, /if \(this\.config\.observerMode\) this\.cameraDistance = Math\.min\(this\.cameraDistance, Math\.max\(150, this\.mapSize \* \.24\)\)/);
+  assert.match(source, /const observerSpan=this\.config\.observerMode\?Math\.max\(0,\.\.\.this\.world\.opponentStarts\.map/);
+  assert.match(source, /Math\.max\(this\.mapSize\*\.28,observerSpan\*2\.35\)/);
+  assert.match(source, /const observerCenter = this\.config\.observerMode/);
+  assert.match(source, /this\.world\.opponentStarts\.reduce/);
 });
 
 test('observer mode has no player settlement and creates a town for every AI faction', async () => {
