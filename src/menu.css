@@ -236,3 +236,8 @@
 .party-sticky-head .start-back-button{min-height:38px;padding:8px 13px;font-size:11px;white-space:nowrap}
 #party-settings-panel{scroll-margin-top:0}
 @media(max-width:620px){.player-faction-setup{grid-template-columns:1fr}.player-faction-setup .faction-emblem-preview{min-height:70px}.main-menu-intro{padding:16px 10px}.main-menu-intro p{font-size:10px}}
+
+/* v0.12.4 shared AI difficulty control */
+.global-ai-difficulty{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:10px 11px;border:1px solid #c9a76a55;background:linear-gradient(90deg,#c9a76a12,#0b171b99);color:#e3d2ad;font-size:8px;font-weight:900;letter-spacing:.8px}
+.global-ai-difficulty select{width:100%;height:34px;padding:0 9px;border:1px solid #c9a76a66;border-radius:3px;background:#101c21;color:#eee3cd;font:700 10px Manrope,Arial,sans-serif}
+.global-ai-difficulty select:focus{outline:2px solid #d8b87955;outline-offset:1px}

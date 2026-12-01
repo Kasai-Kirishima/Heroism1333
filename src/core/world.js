@@ -43,7 +43,7 @@ export class World {
       const supplied = (config.opponentSettings || [])[index] || (config.opponentSettings || []).find(entry => entry?.factionId === rawId) || {};
       const factionKey = supplied.factionKey || String(rawId).split('::').at(-1);
       const factionId = `bot-${index + 1}::${factionKey}`;
-      return { factionId, factionKey, botName: supplied.botName || ['Альдрик','Эдмунд','Рагнар','Харальд','Такэда','Мориц','Бодуэн','Леон'][index % 8], difficulty: supplied.difficulty || 'normal', personality: supplied.personality || null, randomFaction: supplied.randomFaction === true, color: colorFromHex(supplied.color, FACTIONS[factionKey]?.color ?? 0x9b5548) };
+      return { factionId, factionKey, botName: supplied.botName || ['Альдрик','Эдмунд','Рагнар','Харальд','Такэда','Мориц','Бодуэн','Леон'][index % 8], difficulty: supplied.difficulty || 'normal', personality: supplied.personality || null, randomFaction: supplied.randomFaction === true, randomAI: supplied.randomAI === true, color: colorFromHex(supplied.color, FACTIONS[factionKey]?.color ?? 0x9b5548) };
     }).filter(entry => FACTIONS[entry.factionKey]);
     this.opponentFactions = this.opponentSettings.map(entry => entry.factionId);
     if (!this.opponentFactions.length) {

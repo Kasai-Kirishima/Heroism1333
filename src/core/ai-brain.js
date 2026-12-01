@@ -226,6 +226,28 @@ export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stoc
   if (waterAccess && ['naval','economy'].includes(strategy) && !completed('port')) add('port', strategy === 'naval' ? 72 : 42);
   if (waterAccess && strategy === 'naval' && completed('port') && !completed('shipyard')) add('shipyard', 70);
   if (waterAccess && !completed('port') && ['naval','economy'].includes(strategy)) add('port', strategy === 'naval' ? 92 : 50);
+  // Strategy-specific construction priorities make settlements visibly different.
+  if (strategy === 'defense') {
+    if (towers < Math.min(7, 2 + Math.floor(combat / 13))) add('tower', 84 + (traits.id === 'defender' ? 12 : 0));
+    if (!completed('castle') && combat > 16 && stock.stone > 125) add('castle', 76);
+    if (!completed('infirmary') && combat > 12) add('infirmary', 58);
+  } else if (strategy === 'military') {
+    if (barracks < Math.min(6, 2 + Math.floor(combat / 16))) add('barracks', 86);
+    if (!completed('workshop') && combat > 14) add('workshop', 73);
+    if (!completed('stable') && combat > 10) add('stable', 67);
+  } else if (strategy === 'economy' || strategy === 'diplomacy') {
+    if (!completed('market') && buildings.length > 6) add('market', strategy === 'economy' ? 88 : 76);
+    if (!completed('mill') && farms > 0) add('mill', 82);
+    if (!completed('storehouse')) add('storehouse', 80);
+    if (!completed('livestock') && farms > 0) add('livestock', 70);
+  } else if (strategy === 'expansion') {
+    if (houses < 10) add('house', 84);
+    if (farms < 7) add('farm', stock.food < 180 ? 91 : 78);
+    if (!completed('market') && buildings.length > 8) add('market', 70);
+  } else if (strategy === 'naval' && waterAccess) {
+    if (!completed('port')) add('port', 104);
+    else if (!completed('shipyard')) add('shipyard', 98);
+  }
   // Avoid spamming buildings while the site already has active construction.
   const pending = new Set(inProgressTypes);
   const viable = candidates.filter(item => !pending.has(item.type) && BUILDINGS[item.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, BUILDINGS[item.type].cost, 'building')));

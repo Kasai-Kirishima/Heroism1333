@@ -1,6 +1,7 @@
 import { FACTIONS, FACTION_KEYS } from './data/catalog.js';
 import { FLAG_ASSETS } from './data/assets.js';
 import { AchievementTracker, ACHIEVEMENT_DEFINITIONS } from './core/achievements.js';
+import { getContrastingBotColor } from './core/observer-mode.js';
 
 const menu=document.getElementById('start-screen');
 const gameShell=document.getElementById('game-shell');
@@ -48,10 +49,10 @@ function shuffled(items){const result=[...items];for(let i=result.length-1;i>0;i
 fillFactionSelect(playerSelect,'england');
 const opponentBotSettings=document.getElementById('opponent-bot-settings');
 const opponentProfiles=new Map();
-const botPalette=['#9b5548','#6a82a6','#9a7b45','#66815b','#8b668f','#4d8180','#ad744e','#777c8d'];
+const botPalette=Array.from({length:16},(_,index)=>getContrastingBotColor(index));
 let playerColorTouched=false;
 const toHex=value=>`#${(Number(value)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
-function defaultBotProfile(key,index){return {difficulty:'normal',personality:['balanced','aggressor','economist','defender','opportunist'][index%5],color:key&&FACTIONS[key]?toHex(FACTIONS[key].color):botPalette[index%botPalette.length]};}
+function defaultBotProfile(key,index){return {difficulty:'normal',personality:['balanced','aggressor','economist','defender','opportunist'][index%5],color:botPalette[index%botPalette.length]};}
 function readBotSettingsFromDOM(){
   opponentBotSettings.querySelectorAll('[data-bot-key]').forEach(card=>{
     const key=card.dataset.botKey;
@@ -66,7 +67,7 @@ function renderBotSettings(slots,randomMode){
     const isRandom=randomMode||key==='random';
     const name=isRandom?`Противник ${index+1} · случайная`:FACTIONS[key]?.name||'Противник';
     const flag=isRandom?'./assets/ui/minimap-frame.png':(FLAG_ASSETS[key]||FLAG_ASSETS.france);
-    return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${index+1}. ${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label>ХАРАКТЕР ИИ<select data-bot-personality><option value="balanced" ${profile.personality==='balanced'?'selected':''}>Сбалансированный</option><option value="aggressor" ${profile.personality==='aggressor'?'selected':''}>Завоеватель</option><option value="defender" ${profile.personality==='defender'?'selected':''}>Защитник</option><option value="economist" ${profile.personality==='economist'?'selected':''}>Экономист</option><option value="opportunist" ${profile.personality==='opportunist'?'selected':''}>Тактик</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
+    return `<section class="opponent-bot-card" data-bot-key="${storeKey}"><div class="opponent-bot-head"><img src="${flag}" alt=""><strong>${index+1}. ${name}</strong></div><div class="opponent-bot-fields"><label>СЛОЖНОСТЬ<select data-bot-difficulty><option value="easy" ${profile.difficulty==='easy'?'selected':''}>Лёгкая</option><option value="normal" ${profile.difficulty==='normal'?'selected':''}>Средняя</option><option value="hard" ${profile.difficulty==='hard'?'selected':''}>Сложная</option><option value="expert" ${profile.difficulty==='expert'?'selected':''}>Эксперт</option></select></label><label>ХАРАКТЕР ИИ<select data-bot-personality><option value="balanced" ${profile.personality==='balanced'?'selected':''}>Сбалансированный</option><option value="aggressor" ${profile.personality==='aggressor'?'selected':''}>Завоеватель</option><option value="defender" ${profile.personality==='defender'?'selected':''}>Защитник</option><option value="economist" ${profile.personality==='economist'?'selected':''}>Экономист</option><option value="opportunist" ${profile.personality==='opportunist'?'selected':''}>Тактик</option><option value="random" ${profile.personality==='random'?'selected':''}>Случайный ИИ</option></select></label><label class="bot-color-label">ЦВЕТ<input data-bot-color type="color" value="${profile.color}"></label></div></section>`;
   }).join('');
 }
 function renderOpponentFactions(preferred=null){
@@ -111,6 +112,12 @@ document.getElementById('random-opponents-check').addEventListener('change',()=>
 document.getElementById('observer-location-count')?.addEventListener('change',event=>{const value=Math.max(2,Math.min(16,Number(event.target.value)||6));opponentCount.value=String(value);renderOpponentFactions(opponentSlots);const size=document.getElementById('map-size-select');if(value>=10&&Number(size.value)<2048)size.value='2048';});
 document.getElementById('player-color-input').addEventListener('input',()=>{playerColorTouched=true;});
 renderOpponentFactions(['france']);updateFactionDescription();
+document.getElementById('all-ai-difficulty')?.addEventListener('change',event=>{
+  const value=event.target.value;
+  if(value==='individual')return;
+  opponentBotSettings.querySelectorAll('[data-bot-difficulty]').forEach(select=>{select.value=value;});
+  readBotSettingsFromDOM();
+});
 function syncSlider(id,outputId,suffix='%'){
   const input=document.getElementById(id),output=document.getElementById(outputId);if(!input||!output)return;
   const update=()=>output.textContent=`${input.value}${suffix}`;input.addEventListener('input',update);update();
@@ -194,7 +201,14 @@ function currentPartyConfig(mapDataOverride=undefined){
   const seed=Math.max(1,Math.floor(Number(document.getElementById('map-seed-input').value)||makeRandomSeed()));
   document.getElementById('map-seed-input').value=String(seed);
   const clientSettings=(()=>{try{return JSON.parse(localStorage.getItem('heroism1333-settings')||'null')||readClientSettings();}catch{return readClientSettings();}})();
-  const opponentSettings=opponentFactions.map((factionId,index)=>{const wasRandom=randomOpponents||slots[index]==='random';const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(wasRandom?null:factionId,index);return {factionId,randomFaction:wasRandom,difficulty:profile.difficulty,personality:profile.personality||'balanced',color:profile.color};});
+  const globalDifficulty=document.getElementById('all-ai-difficulty')?.value||'individual';
+  const opponentSettings=opponentFactions.map((factionId,index)=>{
+    const wasRandom=randomOpponents||slots[index]==='random';
+    const profile=opponentProfiles.get(`slot-${index+1}`)||defaultBotProfile(wasRandom?null:factionId,index);
+    const randomAI=profile.personality==='random';
+    const personality=randomAI?randomFrom(['balanced','aggressor','economist','defender','opportunist']):(profile.personality||'balanced');
+    return {factionId,randomFaction:wasRandom,randomAI,difficulty:globalDifficulty==='individual'?profile.difficulty:globalDifficulty,personality,color:profile.color||botPalette[index%botPalette.length]};
+  });
   const size=Math.max(Number(document.getElementById('map-size-select').value),limit>=10?2048:512);
   document.getElementById('map-size-select').value=String(size);
   return {

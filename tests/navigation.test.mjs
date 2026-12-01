@@ -20,3 +20,12 @@ test('movement progress uses world-space distance', () => {
   assert.equal(movementProgress({x:0,z:0},{x:1,z:0}),true);
   assert.equal(movementProgress({x:0,z:0},{x:.01,z:.01}),false);
 });
+
+
+test('A* routes around a broad water channel instead of trying to cross it', () => {
+  const land = (x,z) => !(Math.abs(x) < 4 && Math.abs(z) < 18);
+  const path = findPathAStar({x:-24,z:0},{x:24,z:0},land,{mapSize:160,cellSize:2,margin:60,maxNodes:5000,maxPath:220});
+  assert.ok(path.length > 0, 'the land route should go around the water channel');
+  assert.ok(path.every(point=>land(point.x,point.z)), 'the route must not cross water');
+  assert.ok(path.some(point=>Math.abs(point.z)>=18), 'the route should find the shoreline opening');
+});

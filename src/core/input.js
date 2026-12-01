@@ -32,6 +32,21 @@ export class InputController {
       this.keys.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
+      // Observer mode is strictly inspection-only: camera, time controls and the
+      // dashboard remain usable, while all world-command hotkeys are ignored.
+      if (this.game.config.observerMode) {
+        if (e.code === 'Space') this.game.togglePause();
+        else if (e.code === 'KeyZ' || e.code === 'Equal' || e.code === 'NumpadAdd') this.game.cycleSpeed(1);
+        else if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.game.cycleSpeed(-1);
+        else if (e.code === 'KeyO') this.game.hud.toggleObserverDashboard(true);
+        else if (e.code === 'Escape') {
+          const dashboard=document.getElementById('observer-dashboard');
+          if(dashboard&&!dashboard.classList.contains('hidden'))this.game.hud.toggleObserverDashboard(false);
+          else if(this.game.paused)this.game.togglePause();
+          e.preventDefault();
+        }
+        return;
+      }
       if (e.code === 'Space') this.game.togglePause();
       if (e.code === 'KeyB') this.game.openBuildMenu?.();
       if (e.code === 'KeyR') this.game.rotateGhost();
@@ -246,7 +261,7 @@ export class InputController {
       if (hit?.entity) {
         const isResource = this.game.world.resources.includes(hit.entity);
         const hasWorkers = selectedUnits.some(unit => unit.type === 'worker');
-        const actionableBuilding = this.game.world.buildings.includes(hit.entity) && hit.entity.faction === 'player' && (!hit.entity.complete || ['farm', 'livestock'].includes(hit.entity.type));
+        const actionableBuilding = this.game.world.buildings.includes(hit.entity) && hit.entity.faction === 'player' && (!hit.entity.complete || ['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(hit.entity.type));
         if ((isResource || actionableBuilding) && hasWorkers) { this.rightClick(); return; }
         this.leftClick(this.touchAdditive);
       } else if (hit?.ground && selectedUnits.length) {
@@ -316,7 +331,7 @@ export class InputController {
           if(!builders.length)this.game.hud.toast('Выберите крестьян, затем щёлкните по недостроенному зданию.');
           return;
         }
-        if (['farm','livestock'].includes(target.type)) {
+        if (['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(target.type)) {
           const workers=selected.filter(u=>u.type==='worker');
           workers.forEach(worker=>this.game.assignFarm(worker,target));
           if(workers.length){this.game.hud.renderSelection();return;}

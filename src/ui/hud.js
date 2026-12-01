@@ -7,6 +7,7 @@ import { getDiplomacyPair, getDiplomacyStatusLabel } from '../core/diplomacy.js'
 import { TOWN_SPECIALIZATIONS, canUpgradeBuilding, dynamicMarketPrice } from '../core/economy-systems.js';
 import { ARMOR_TIERS, canUpgradeArmor } from '../core/field-systems.js';
 import { FARM_CROPS } from '../core/farm-systems.js';
+import { TIME_SPEEDS } from '../core/time-control.js';
 
 const fmt = value => Math.floor(value).toLocaleString('ru-RU');
 const esc = value => String(value ?? '').replace(/[&<>\"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));
@@ -17,6 +18,8 @@ const factionLabel = key => FACTIONS[baseFactionKey(key)]?.name || String(key);
 export class HUD {
   constructor(game) {
     this.game = game;
+    const speedSelect = document.getElementById('speed-button');
+    if (speedSelect) speedSelect.innerHTML = TIME_SPEEDS.map(value => `<option value="${value}">×${String(value).replace('.', ',')}</option>`).join('');
     this.buildCategory = 'all';
     this.showBuildCatalog = false;
     this.resources = document.getElementById('resource-strip');
@@ -75,6 +78,7 @@ export class HUD {
     document.getElementById('speed-button')?.addEventListener('change', event => game.setSpeed(Number(event.target.value)));
     this.observerDashboard = document.getElementById('observer-dashboard');
     document.getElementById('observer-dashboard-open')?.addEventListener('click',()=>this.toggleObserverDashboard(true));
+    document.getElementById('observer-dashboard-top-open')?.addEventListener('click',()=>this.toggleObserverDashboard(true));
     document.getElementById('observer-dashboard-close')?.addEventListener('click',()=>this.toggleObserverDashboard(false));
     this.observerDashboard?.addEventListener('click',event=>{if(event.target===this.observerDashboard)this.toggleObserverDashboard(false);});
     this.observerDashboard?.addEventListener('click',event=>{const row=event.target.closest('[data-observer-focus]');if(row){this.selectedObserverFaction=row.dataset.observerFocus;game.focusFaction(this.selectedObserverFaction);this.updateObserverDashboard();}});
@@ -134,6 +138,8 @@ export class HUD {
       if (action === 'build') game.beginBuild(arg);
       else if (action === 'train') game.trainUnit(arg);
       else if (action === 'repair-building') game.commandRepairBuilding();
+      else if (action === 'assign-building-workers') game.assignSelectedWorkersToBuilding();
+      else if (action === 'rotate-building') game.rotateSelectedBuilding();
       else if (action === 'transport-load') game.commandLoadTransport();
       else if (action === 'transport-unload') game.commandUnloadTransport();
       else if (action === 'upgrade-building') game.startBuildingUpgrade();
@@ -248,7 +254,10 @@ export class HUD {
     document.querySelector('[data-touch-action=\"army\"]')?.classList.toggle('hidden', observer);
     document.getElementById('build-mode-toggle')?.classList.toggle('hidden', observer);
     this.observerPanel = document.getElementById('observer-panel');
+    this.initObserverPanelDrag();
     this.observerPanel?.classList.toggle('hidden', !observer);
+    const observerTopButton=document.getElementById('observer-dashboard-top-open');
+    if(observerTopButton){observerTopButton.hidden=!observer;observerTopButton.classList.toggle('hidden',!observer);}
     document.getElementById('observer-pause')?.addEventListener('click',()=>{game.paused=!game.paused;this.updateObserverPlayback();game.hud.toast(game.paused?'Наблюдение остановлено.':'Наблюдение продолжается.');});
     document.getElementById('observer-step')?.addEventListener('click',()=>{if(!game.paused)return;game.stepSimulation(.25);this.updateObserverDashboard();this.updateObserverPlayback();});
     this.observerPanel?.addEventListener('click', event => {
@@ -267,6 +276,31 @@ export class HUD {
     this.renderCommands();
     this.updateResources();
     this.updateAchievementBadge(game.achievements);
+  }
+
+  initObserverPanelDrag(){
+    const panel=this.observerPanel,handle=document.getElementById('observer-panel-drag-handle');
+    if(!panel||!handle||handle.dataset.dragReady)return;
+    handle.dataset.dragReady='1';
+    const stage=panel.closest('.game-stage');
+    try{const saved=JSON.parse(localStorage.getItem('h1333-observer-panel-position')||'null');if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y)){panel.style.left=`${saved.x}px`;panel.style.top=`${saved.y}px`;panel.style.right='auto';panel.style.bottom='auto';}}catch{}
+    let drag=null;
+    handle.addEventListener('pointerdown',event=>{
+      if(event.target.closest('button,select,input,a'))return;
+      const rect=panel.getBoundingClientRect(),bounds=stage.getBoundingClientRect();
+      drag={id:event.pointerId,dx:event.clientX-rect.left,dy:event.clientY-rect.top,bounds};
+      panel.style.left=`${rect.left-bounds.left}px`;panel.style.top=`${rect.top-bounds.top}px`;panel.style.right='auto';panel.style.bottom='auto';
+      handle.setPointerCapture?.(event.pointerId);event.preventDefault();
+    });
+    handle.addEventListener('pointermove',event=>{
+      if(!drag||event.pointerId!==drag.id)return;
+      const maxX=Math.max(0,drag.bounds.width-panel.offsetWidth),maxY=Math.max(0,drag.bounds.height-panel.offsetHeight);
+      const x=Math.max(0,Math.min(maxX,event.clientX-drag.bounds.left-drag.dx));
+      const y=Math.max(0,Math.min(maxY,event.clientY-drag.bounds.top-drag.dy));
+      panel.style.left=`${x}px`;panel.style.top=`${y}px`;
+    });
+    const finish=event=>{if(!drag||event.pointerId!==drag.id)return;const x=parseFloat(panel.style.left)||0,y=parseFloat(panel.style.top)||0;try{localStorage.setItem('h1333-observer-panel-position',JSON.stringify({x,y}));}catch{}drag=null;};
+    handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',finish);
   }
 
   updateObserverPlayback(){const paused=!!this.game.paused;const button=document.getElementById('observer-pause');if(button){button.textContent=paused?'▶ Продолжить':'Ⅱ Пауза';button.setAttribute('aria-pressed',String(paused));}const state=document.getElementById('observer-pause-state');if(state)state.textContent=paused?'Симуляция остановлена':'Симуляция идёт';}
@@ -335,7 +369,17 @@ export class HUD {
     const selectedAI=this.game.world.aiByFaction.get(selectedId);
     const selectedStrategy=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[selectedAI?.strategy]||'Развитие';
     const selectedName=`${selectedBot?.botName||'Правитель'} · ${factionLabel(selectedBot?.factionKey||baseFactionKey(selectedId||''))}`;
-    const detailHtml=selectedId?`<div class="observer-detail-head"><span class="observer-detail-flag"><img src="${FLAG_ASSETS[selectedBot?.factionKey]||''}" alt=""></span><div><small>ВЫБРАННАЯ ЦИВИЛИЗАЦИЯ</small><strong>${esc(selectedName)}</strong><span>${selectedBot?.difficulty==='expert'?'Эксперт':selectedBot?.difficulty==='hard'?'Сложная':selectedBot?.difficulty==='easy'?'Лёгкая':'Средняя'} · ${selectedStrategy}</span></div></div><div class="observer-detail-stats"><div><b>${fmt(selectedScore)}</b><small>очков</small></div><div><b>${selectedUnits.length}</b><small>юнитов</small></div><div><b>${selectedBuildings.length}</b><small>построек</small></div></div><p>${esc(selectedAI?.personality?.label||selectedAI?.personality?.name||'Самостоятельная стратегия')}. Камера закреплена за столицей этой фракции.</p><button type="button" class="observer-focus-button" data-observer-focus="${esc(selectedId)}">⌖ Следить за столицей</button>`:'<div class="observer-detail-empty">Нет действующих цивилизаций для просмотра.</div>';
+    const selectedStock=selectedId?this.game.world.getAIStock(selectedId)||{}:{};
+    const countBy=(items,keyFn)=>{const counts=new Map();for(const item of items){const key=keyFn(item);counts.set(key,(counts.get(key)||0)+1);}return [...counts.entries()].sort((a,b)=>b[1]-a[1]);};
+    const unitCounts=countBy(selectedUnits,unit=>unit.type);
+    const buildingCounts=countBy(selectedBuildings,building=>building.type);
+    const resourceCounts=Object.entries(RESOURCES).map(([key,def])=>({label:def.label||key,value:Math.floor(Number(selectedStock[key])||0)})).sort((a,b)=>b.value-a.value);
+    const unitLines=unitCounts.map(([type,count])=>`<li><span>${esc(UNITS[type]?.name||type)} · ${selectedUnits.length?Math.round(count/selectedUnits.length*100):0}%</span><b>${count}</b></li>`).join('')||'<li><span>Нет юнитов</span><b>0</b></li>';
+    const buildingLines=buildingCounts.map(([type,count])=>`<li><span>${esc(BUILDINGS[type]?.name||type)}</span><b>${count}</b></li>`).join('')||'<li><span>Нет зданий</span><b>0</b></li>';
+    const resourceLines=resourceCounts.map(item=>`<li><span>${esc(item.label)}</span><b>${fmt(item.value)}</b></li>`).join('')||'<li><span>Ресурсов нет</span><b>0</b></li>';
+    const selectedWorkers=selectedUnits.filter(unit=>unit.type==='worker').length;
+    const selectedCombat=selectedUnits.length-selectedWorkers;
+    const detailHtml=selectedId?`<div class="observer-detail-head"><span class="observer-detail-flag"><img src="${FLAG_ASSETS[selectedBot?.factionKey]||''}" alt=""></span><div><small>ВЫБРАННАЯ ЦИВИЛИЗАЦИЯ</small><strong>${esc(selectedName)}</strong><span>${selectedBot?.difficulty==='expert'?'Эксперт':selectedBot?.difficulty==='hard'?'Сложная':selectedBot?.difficulty==='easy'?'Лёгкая':'Средняя'} · ${selectedStrategy}${selectedBot?.randomAI?' · случайный ИИ':''}</span></div></div><div class="observer-detail-stats"><div><b>${fmt(selectedScore)}</b><small>очков</small></div><div><b>${selectedUnits.length}</b><small>юнитов</small></div><div><b>${selectedBuildings.length}</b><small>построек</small></div><div><b>${selectedWorkers}</b><small>рабочих</small></div><div><b>${selectedCombat}</b><small>бойцов</small></div><div><b>${selectedBuildings.filter(building=>['wall','gate','tower','castle'].includes(building.type)).length}</b><small>укреплений</small></div></div><div class="observer-detail-columns"><section><h3>ЮНИТЫ ПО ТИПАМ</h3><ul>${unitLines}</ul></section><section><h3>ЗДАНИЯ ПО ТИПАМ</h3><ul>${buildingLines}</ul></section><section><h3>РЕСУРСЫ</h3><ul>${resourceLines}</ul></section></div><p>${esc(selectedAI?.personality?.label||selectedAI?.personality?.name||'Самостоятельная стратегия')}. Камера закреплена за столицей этой фракции.</p><button type="button" class="observer-focus-button" data-observer-focus="${esc(selectedId)}">⌖ Следить за столицей</button>`:'<div class="observer-detail-empty">Нет действующих цивилизаций для просмотра.</div>';
     const card=document.getElementById('observer-detail-card');if(card)card.innerHTML=detailHtml;
     const compact=document.getElementById('observer-selected-detail');if(compact)compact.textContent=selectedId?`Сейчас выбрана: ${selectedName} · ${selectedStrategy} · ${fmt(selectedScore)} очков`:'Активных фракций пока нет.';
     this.observerDashboard?.querySelectorAll('[data-observer-focus]')?.forEach(button=>button.classList.toggle('selected',button.dataset.observerFocus===selectedId));
@@ -706,6 +750,11 @@ export class HUD {
           html += `<section class="town-specialization-card"><strong>Специализация города</strong><div class="town-specialization-grid">${Object.entries(TOWN_SPECIALIZATIONS).filter(([key])=>key!=='balanced').map(([key,value])=>`<button data-action="town-specialization" data-arg="${key}" class="${(building.specialization||'balanced')===key?'active':''}" title="${esc(value.description)}">${esc(value.label)}</button>`).join('')}</div><small>${esc(TOWN_SPECIALIZATIONS[building.specialization||'balanced']?.description||'')}</small></section>`;
           html += this.button('⌖', 'К центру', 'F1', 'select-town', '', true);
         }
+        if (building.factionId === this.game.playerFaction && ['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(building.type)) {
+          const assigned=this.game.world.units.filter(unit=>unit.alive&&unit.factionId===building.factionId&&unit.type==='worker'&&unit.order?.type==='farm'&&unit.order.target===building).length;
+          const nearbyAvailable=this.game.world.units.filter(unit=>unit.alive&&unit.factionId===building.factionId&&unit.type==='worker'&&!unit.carrying?.amount&&['idle','gather','farm'].includes(unit.order?.type||'idle')).length;
+          html += this.button('♟', `Назначить рабочих · ${assigned}`, `Назначить до ${building.type==='farm'?4:3} ближайших свободных крестьян · доступно ${nearbyAvailable}`, 'assign-building-workers', '', nearbyAvailable>0 || assigned>0);
+        }
         if (building.type === 'infirmary') html += this.button(building.quarantine ? '🟢' : '🚧', building.quarantine ? 'Снять карантин' : 'Ввести карантин', 'Изоляция больных и снижение распространения', 'toggle-quarantine', '', true);
         if (building.type === 'market') {
           const tradeGoods=['wood','stone','iron','coal','grain','meat','fish','vegetables','salt','leather'];
@@ -714,6 +763,7 @@ export class HUD {
         if (building.factionId === this.game.playerFaction && canUpgradeBuilding(building)) html += this.button('🧱', 'Улучшить до камня', '45 дерева · 55 камня · 14 золота', 'upgrade-building', '', this.game.canAfford({wood:45,stone:55,gold:14}));
         if (building.upgrade) html += `<div class="queue-progress-card"><div><strong>Каменное улучшение</strong><span>${Math.round(building.upgrade.progress*100)}% · нужны рабочие рядом</span></div><div class="queue-progress"><i style="width:${Math.round(building.upgrade.progress*100)}%"></i></div></div>`;
       }
+      if (building.factionId === this.game.playerFaction) html += this.button('↻', 'Повернуть здание', '90° по часовой стрелке', 'rotate-building', '', true);
       if (building.factionId === this.game.playerFaction && building.hp < building.maxHp * .99 && building.complete) html += this.button('🔨', 'Ремонтировать', 'Дерево', 'repair-building', '', true);
       const conditionLabel = ({ normal:'Состояние: исправно', damaged:'Состояние: повреждено', burning:'Состояние: горит', besieged:'Состояние: осаждено', destroyed:'Разрушено' })[building.condition] || '';
       if (conditionLabel) html += `<div class="building-condition-note">${conditionLabel}</div>`;

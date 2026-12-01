@@ -1,0 +1,16 @@
+Heroizm 1333 v0.12.4 — automated verification
+Date: 2026-12-01
+
+Automated test suite
+- Command: node --test tests/*.test.mjs
+- Result: 122 passed, 0 failed.
+- Coverage includes observer pause/play/step and inspection controls, observer dashboard layout and faction statistics, coastal water routing, bot color generation, random AI/shared difficulty setup, AI strategy construction priorities, production-worker assignment, building rotation, expanded time speeds, and navigation recovery.
+
+Static checks
+- node --check on every JavaScript module in src/ and tests/: passed.
+- ZIP integrity: checked with unzip -t after packaging.
+- All files remain in the existing project structure with assets and source included.
+
+Limitations
+- A full real-time WebGL match was not manually played through a browser in this environment. The project loads Three.js from an external CDN; runtime rendering still depends on CDN/network availability.
+- The water-navigation change improves coastal path retries and avoids repeatedly re-running expensive searches for unreachable routes. It does not create automatic transport-ship ferry missions for land units between disconnected islands.

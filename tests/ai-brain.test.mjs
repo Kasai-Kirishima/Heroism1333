@@ -130,3 +130,12 @@ test('AI specialization is assigned from the base personality before adaptive st
   assert.equal(getAISpecialization('opportunist'), 'mining');
   assert.equal(getAISpecialization('balanced'), 'agriculture');
 });
+
+
+test('strategy construction plans produce distinct military, economy and naval priorities', () => {
+  const buildings=[{type:'town',complete:true},{type:'house',complete:true},{type:'house',complete:true},{type:'farm',complete:true},{type:'sawmill',complete:true},{type:'quarry',complete:true},{type:'mine',complete:true}];
+  const stock={food:800,wood:1200,stone:1200,gold:900,iron:500,coal:300};
+  assert.equal(chooseAIBuilding({buildings,workers:4,combat:22,stock,strategy:'defense',personality:'defender'}),'tower');
+  assert.equal(chooseAIBuilding({buildings,workers:4,combat:22,stock,strategy:'economy',personality:'economist'}),'market');
+  assert.equal(chooseAIBuilding({buildings,workers:4,combat:22,stock,strategy:'naval',personality:'opportunist',waterAccess:true}),'port');
+});

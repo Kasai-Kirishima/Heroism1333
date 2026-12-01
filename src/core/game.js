@@ -188,7 +188,8 @@ export class Game {
     if (this.eventTimer >= 150) { this.processWorldEvent(); this.eventTimer = 0; }
     this.droughtTimer = Math.max(0, this.droughtTimer - scaled);
     this.aiTimer += scaled;
-    while (this.aiTimer >= 1) { this.aiTimer -= 1; this.strategyTick(); }
+    const aiThinkInterval = this.config.observerMode ? 1.4 : 1.25;
+    if (this.aiTimer >= aiThinkInterval) { this.aiTimer %= aiThinkInterval; this.strategyTick(); }
     this.tickTimer += scaled;
     while (this.tickTimer >= 1) { this.tickTimer -= 1; this.economicTick(); }
   }
@@ -377,8 +378,9 @@ export class Game {
   }
 
   isBridgeAt(x, z) {
-    return this.world.buildings.some(b => {
-      if (b.type !== 'bridge' || !b.complete) return false;
+    if(this._bridgeCacheSize!==this.world.buildings.length){this._bridgeCache=this.world.buildings.filter(building=>building.type==='bridge');this._bridgeCacheSize=this.world.buildings.length;}
+    return (this._bridgeCache||[]).some(b => {
+      if(!b.complete||b.hp<=0)return false;
       const dx=x-b.x,dz=z-b.z,angle=b.mesh?.rotation?.y||0;
       const along=dx*Math.sin(angle)+dz*Math.cos(angle),across=dx*Math.cos(angle)-dz*Math.sin(angle);
       return Math.abs(along)<7.6 && Math.abs(across)<2.25;
@@ -390,7 +392,7 @@ export class Game {
     const unitRadius = unit.radius ?? .72;
     // Buildings are solid obstacles for every unit, including friendly units.
     for (const building of this.nearbyBuildings(x, z, unitRadius + 42)) {
-      if (building.type === 'bridge') continue;
+      if (building.type === 'bridge' || building.type === 'gate') continue;
       const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
       const dx = x - building.x, dz = z - building.z;
       if (dx * dx + dz * dz < minDistance * minDistance) return false;
@@ -431,7 +433,7 @@ export class Game {
       && Math.abs(this.terrain.getHeight(x, z) - startHeight) < 1.75;
 
     const goalChanged = !Number.isFinite(u._navGoalX) || Math.hypot(tx-u._navGoalX,tz-u._navGoalZ)>10;
-    if (goalChanged) { u._navPath = null; u._navPathIndex = 0; u._navGoalX = tx; u._navGoalZ = tz; u._navBlocked = 0; }
+    if (goalChanged) { u._navPath = null; u._navPathIndex = 0; u._navGoalX = tx; u._navGoalZ = tz; u._navBlocked = 0; u._navPathAttempts=0; u._navUnreachableUntil=0; }
     if (u._navPath?.length) {
       while (u._navPathIndex < u._navPath.length - 1) {
         const waypoint = u._navPath[u._navPathIndex];
@@ -445,7 +447,7 @@ export class Game {
     if (!candidate(nx, nz)) {
       u._navBlocked = (u._navBlocked || 0) + dt;
       const realNow = performance.now();
-      if ((!u._navPath?.length || u._navBlocked > 1.0) && realNow - (u._lastPathQueryAt || 0) > 850) {
+      if ((!u._navPath?.length || u._navBlocked > 1.0) && realNow - (u._lastPathQueryAt || 0) > 850 && realNow > (u._navUnreachableUntil || 0)) {
         // A global request budget prevents a blocked 100-unit army from running
         // dozens of A* searches in one render frame.
         if (realNow - (this._pathBudgetAt || 0) > 120) { this._pathBudgetAt = realNow; this._pathBudget = 5; }
@@ -453,14 +455,21 @@ export class Game {
           this._pathBudget--;
           u._lastPathQueryAt = realNow;
           const localGoal = this.terrain.nearestWalkable(tx, tz);
+          const attempts=(u._navPathAttempts||0)+1;
+          // A second/third retry samples more coarsely and searches farther along the coast.
+          const cellSize=attempts>=3?(this.mapSize>2048?18:14):attempts>=2?(this.mapSize>2048?14:11):(this.mapSize>3072?9:this.mapSize>2048?8:6);
           const path = findPathAStar({x:u.x,z:u.z}, localGoal, (x,z) => {
           if (!this.terrain.isWalkable(x,z) && !this.isBridgeAt(x,z)) return false;
           return !this.nearbyBuildings(x,z,48).some(building => {
+            if(building.type==='gate'||building.type==='bridge')return false;
             const min=(building.radius??2.2)*.9+(u.radius??.72)+.3;
             return (x-building.x)**2+(z-building.z)**2<min*min;
           });
-          }, {mapSize:this.mapSize,cellSize:this.mapSize>3072?8:this.mapSize>2048?7:5,margin:Math.min(680,Math.max(150,distance*.62)),maxNodes:6400,maxPath:320});
+          }, {mapSize:this.mapSize,cellSize,margin:Math.min(this.mapSize*.49,Math.max(280,distance*1.05)),maxNodes:attempts>=3?19000:attempts>=2?14500:8500,maxPath:520});
           u._navPath = path.length ? path : null; u._navPathIndex=0; u._navBlocked=0;
+          u._navPathAttempts=path.length?0:attempts;
+          if(path.length)u._navUnreachableUntil=0;
+          if(!path.length&&attempts>=3)u._navUnreachableUntil=realNow+10000;
         }
       }
       const waypoint=u._navPath?.[u._navPathIndex];
@@ -478,7 +487,7 @@ export class Game {
       if(!best)return;
       nx=best.x;nz=best.z;
     } else {
-      u._navBlocked=0;
+      u._navBlocked=0;u._navPathAttempts=0;u._navUnreachableUntil=0;
       // A previously cached path is no longer needed after a direct clear segment.
       if (u._navPath?.length && Math.hypot(tx-u.x,tz-u.z)<8) u._navPath=null;
     }
@@ -924,6 +933,26 @@ export class Game {
     return chooseStrategicTown(origin, entity.factionId, candidates, this.world.buildings, this.world.units, personality);
   }
 
+  findAIFortificationSpot(town, slot, factionId) {
+    const rival = this.world.buildings.filter(building => building.type==='town' && building.hp>0 && building.factionId!==factionId)
+      .sort((a,b)=>Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))[0];
+    const angle = rival ? Math.atan2(rival.z-town.z,rival.x-town.x) : (this.world.opponentFactions.indexOf(factionId)||0)*2.399963;
+    const frontX=Math.cos(angle),frontZ=Math.sin(angle),sideX=-frontZ,sideZ=frontX;
+    const offsets=[-13.2,-6.6,0,6.6,13.2];
+    const radius=27;
+    const desiredX=town.x+frontX*radius+sideX*offsets[slot];
+    const desiredZ=town.z+frontZ*radius+sideZ*offsets[slot];
+    const point=this.terrain.nearestWalkable(desiredX,desiredZ);
+    if(this.terrain.isWater(point.x,point.z)||Math.hypot(point.x-town.x,point.z-town.z)<20)return null;
+    const type=slot===2?'gate':'wall';
+    const ownBlock=this.world.buildings.some(building=>building.factionId===factionId && !['road','bridge'].includes(building.type)
+      && Math.hypot(building.x-point.x,building.z-point.z)<(building.radius+(BUILDINGS[type].size||2.1)*.45+1.2));
+    if(ownBlock)return null;
+    const slope=this.terrain.getFootprintStats(point.x,point.z,(BUILDINGS[type].size||2.1)*.3,angle+Math.PI/2,3);
+    if(!slope||slope.blocked||slope.heightRange>1.8)return null;
+    return { ...point, rotation:angle+Math.PI/2 };
+  }
+
   findAIBuildSpot(town, type, factionId) {
     const radius = BUILDINGS[type]?.size || 4;
     const seedAngle = (this.world.opponentFactions.indexOf(factionId) || 0) * 2.399963;
@@ -1077,6 +1106,29 @@ export class Game {
 
         // Reassign idle or exhausted workers according to live shortages and job quotas.
         this.assignAIWorkerJobs(ai, town, ownUnits, ownBuildings, stock);
+
+        // Settlements develop a small defensive front rather than leaving every town open.
+        // Four wall segments and a central gate are placed over time; this is deliberately
+        // paced so fortifications do not starve farms, housing, or recruitment of resources.
+        ai.fortificationTimer = (ai.fortificationTimer ?? (38 + (this.world.opponentFactions.indexOf(factionId)%4)*7)) - 1;
+        const fortifications = ownBuildings.filter(building => ['wall','gate'].includes(building.type));
+        const fortificationSlots = new Set(fortifications.map(building => building.fortificationSlot).filter(Number.isInteger));
+        const fortificationPlan = [{slot:2,type:'gate'},{slot:0,type:'wall'},{slot:1,type:'wall'},{slot:3,type:'wall'},{slot:4,type:'wall'}];
+        const nextFortification = fortificationPlan.find(item => !fortificationSlots.has(item.slot));
+        if (combat >= 8 && nextFortification && ai.fortificationTimer <= 0 && queuedBuildings < 3) {
+          const point = this.findAIFortificationSpot(town, nextFortification.slot, factionId);
+          const type = nextFortification.type;
+          const cost = getFactionAdjustedCost(ai.factionKey, BUILDINGS[type].cost, 'building');
+          const builder = ownWorkers.filter(worker => !['build','upgrade','repair'].includes(worker.order?.type))
+            .sort((a,b)=>Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))[0];
+          if (point && builder && spendStock(stock,cost)) {
+            const wall = this.world.createBuilding(type,point.x,point.z,'enemy',false,factionId);
+            wall.fortificationSlot = nextFortification.slot;
+            wall.mesh.rotation.y = point.rotation;
+            builder.order = { type:'build', target:wall };
+            ai.fortificationTimer = 52 + (this.world.opponentFactions.indexOf(factionId)%3)*9;
+          } else ai.fortificationTimer = 20;
+        }
 
         // Adaptive settlement plan: food, housing, and extraction come before prestige buildings.
         const pendingTypes = inProgressBuildings.map(building => building.type);
@@ -1862,7 +1914,29 @@ export class Game {
     this.hud.setStatus(`Рабочий направлен: ${node.kind==='wood'?'заготовка дерева':node.kind==='stone'?'добыча камня':node.kind==='gold'?'добыча золота':node.kind==='food'?'сбор пищи':`добыча ${node.kind}`}`);
     return true;
   }
-  assignFarm(unit,farm){unit.order={type:'farm',target:farm};this.hud.setStatus('Крестьянин назначен на ферму.');}
+  assignFarm(unit,farm){if(!unit||unit.type!=='worker'||!farm||!['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'].includes(farm.type))return false;unit.order={type:'farm',target:farm};this.hud.setStatus(`Крестьянин назначен: ${BUILDINGS[farm.type]?.name||'производство'}.`);return true;}
+  assignSelectedWorkersToBuilding(){
+    const building=this.selection.find(entity=>this.world.buildings.includes(entity)&&entity.factionId===this.playerFaction);
+    const production=['farm','livestock','fishingHut','herbGarden','saltworks','slaughterhouse','mine','quarry','sawmill'];
+    if(!building||!production.includes(building.type)){this.hud.toast('Выберите производственное здание.');return false;}
+    if(!building.complete){this.hud.toast('Сначала завершите строительство.');return false;}
+    const selected=this.selection.filter(entity=>this.world.units.includes(entity)&&entity.faction==='player'&&entity.type==='worker'&&entity.alive&&!entity.carrying?.amount);
+    const available=this.world.units.filter(worker=>worker.alive&&worker.faction==='player'&&worker.factionId===this.playerFaction&&worker.type==='worker'&&!worker.carrying?.amount&&['idle','gather','farm'].includes(worker.order?.type||'idle'));
+    const pool=selected.length?selected:available.sort((a,b)=>{
+      const rank=worker=>worker.order?.type==='idle'?0:worker.order?.type==='gather'?1:worker.order?.type==='farm'?2:3;
+      return rank(a)-rank(b)||Math.hypot(a.x-building.x,a.z-building.z)-Math.hypot(b.x-building.x,b.z-building.z);
+    }).slice(0,building.type==='farm'?4:3);
+    const workers=pool.filter(worker=>worker!==building&&worker.alive);
+    if(!workers.length){this.hud.toast('Нет свободных крестьян без груза. Выберите рабочих или дождитесь доставки ресурсов.');return false;}
+    workers.forEach(worker=>this.assignFarm(worker,building));
+    this.hud.toast(`${workers.length} рабочих направлено: ${BUILDINGS[building.type].name}.`);this.hud.renderCommands();this.hud.renderSelection();return true;
+  }
+  rotateSelectedBuilding(){
+    const building=this.selection.find(entity=>this.world.buildings.includes(entity)&&entity.factionId===this.playerFaction);
+    if(!building){this.hud.toast('Выберите своё здание, чтобы повернуть его.');return false;}
+    building.mesh.rotation.y=(building.mesh.rotation.y+Math.PI/2)%(Math.PI*2);
+    this.hud.toast(`${BUILDINGS[building.type]?.name||'Здание'} повернуто на 90°.`);return true;
+  }
   assignBuild(unit,building){if(!unit||unit.type!=='worker'||!building||building.complete)return false;unit.order={type:'build',target:building};this.hud.setStatus(`Крестьянин направлен на строительство: ${BUILDINGS[building.type].name}.`);this.hud.renderSelection();return true;}
   openBuildMenu() { this.hud.showBuildCatalog = true; this.select([]); this.hud.renderCommands(); this.hud.setStatus('Выберите постройку, затем укажите площадку.'); }
   commandMove() { this.pendingOrder = 'move'; this.hud.toast('Щёлкните правой кнопкой по точке назначения.'); }
@@ -2087,8 +2161,11 @@ export class Game {
 
   togglePause() {
     this.paused=!this.paused;
-    const overlay=document.getElementById('pause-overlay');overlay?.classList.toggle('hidden',!this.paused);overlay?.setAttribute('aria-hidden',String(!this.paused));
-    this.hud.toast(this.paused?'Пауза.':'Игра продолжается.');this.hud.updateResources();this.hud.updateObserverPlayback?.();
+    const overlay=document.getElementById('pause-overlay');
+    if(this.config.observerMode){overlay?.classList.add('hidden');overlay?.setAttribute('aria-hidden','true');}
+    else {overlay?.classList.toggle('hidden',!this.paused);overlay?.setAttribute('aria-hidden',String(!this.paused));}
+    this.hud.toast(this.paused?(this.config.observerMode?'Наблюдение остановлено. Можно осматривать карту и статистику.':'Пауза.'):(this.config.observerMode?'Наблюдение продолжается.':'Игра продолжается.'));
+    this.hud.updateResources();this.hud.updateObserverPlayback?.();
   }
   openPauseMenu(){if(!this.paused)this.togglePause();else{const overlay=document.getElementById('pause-overlay');overlay?.classList.remove('hidden');overlay?.setAttribute('aria-hidden','false');}}
   setFrameLimit(value){this.frameLimit=Math.max(0,Math.min(360,Number(value)||0));this.config.clientSettings={...(this.config.clientSettings||{}),fpsLimit:this.frameLimit};}
