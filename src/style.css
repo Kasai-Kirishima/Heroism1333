@@ -574,3 +574,10 @@
 .build-catalog-grid{overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable}.observer-compact-list{overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable}
 @media(max-width:900px){#game-shell{grid-template-rows:62px minmax(0,1fr) 220px 24px}.command-buttons:not(.build-mode){max-height:none;overflow-y:auto!important;overflow-x:hidden!important}.command-buttons:not(.build-mode)::after{position:sticky;bottom:0;background:linear-gradient(90deg,transparent,#10191eea);}}
 @media(max-width:680px){#game-shell{grid-template-rows:60px minmax(0,1fr) 228px 23px}.command-deck{grid-template-rows:58px minmax(0,1fr)}.command-buttons:not(.build-mode){grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:49px;max-height:none;overflow-y:auto!important}.command-buttons:not(.build-mode) .command-button{height:47px}.command-buttons:not(.build-mode)::after{font-size:6px}.gather-preference{grid-column:span 3!important}}
+
+/* v0.12.1 observer playback and quiet controls */
+.observer-playback{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid rgba(190,159,106,.22)}
+.observer-playback button{border:1px solid rgba(201,171,112,.45);background:rgba(39,48,40,.92);color:#f1e4c7;border-radius:5px;padding:6px 10px;font:600 11px Georgia,serif;cursor:pointer}
+.observer-playback button:hover{background:rgba(105,83,48,.85)}
+.observer-playback span{font-size:9px;color:#aeb8a9;margin-left:auto}
+.stage-controls{display:none!important}

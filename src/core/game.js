@@ -195,9 +195,14 @@ export class Game {
 
   updateUnits(dt) {
     const units = this.world.units;
-    this.rebuildUnitSpatialIndex();
     this.aiThinkTimer += dt;
-    if (this.aiThinkTimer >= .16) this.aiThinkTimer %= .16;
+    // The spatial hash changes only a few times per second; rebuilding it on every
+    // render/simulation frame was costly with large armies. A short cache keeps
+    // target acquisition responsive while cutting repeated Map allocations.
+    if (!this.unitSpatialGrid.size || this.aiThinkTimer >= .24) {
+      this.rebuildUnitSpatialIndex();
+      this.aiThinkTimer %= .24;
+    }
     this.buildingGridTimer += dt;
     if (!this.buildingSpatialGrid.size || this.buildingGridTimer >= .9) { this.rebuildBuildingSpatialIndex(); this.buildingGridTimer = 0; }
     for (const u of units) {
@@ -206,7 +211,7 @@ export class Game {
       if (this.elapsed >= u._nextThinkAt) {
         try { if (u.faction === 'enemy') this.enemyThink(u); else this.playerAutoDefend(u); }
         catch (error) { console.warn('Unit AI recovered:', u.id, error); }
-        u._nextThinkAt = this.elapsed + .58 + ((u.id * .071) % .32);
+        u._nextThinkAt = this.elapsed + .92 + ((u.id * .071) % .42);
       }
       const order = u.order || { type: 'idle' };
       let target = null, moving = false, working = false;
@@ -2083,7 +2088,7 @@ export class Game {
   togglePause() {
     this.paused=!this.paused;
     const overlay=document.getElementById('pause-overlay');overlay?.classList.toggle('hidden',!this.paused);overlay?.setAttribute('aria-hidden',String(!this.paused));
-    this.hud.toast(this.paused?'Пауза.':'Игра продолжается.');this.hud.updateResources();
+    this.hud.toast(this.paused?'Пауза.':'Игра продолжается.');this.hud.updateResources();this.hud.updateObserverPlayback?.();
   }
   openPauseMenu(){if(!this.paused)this.togglePause();else{const overlay=document.getElementById('pause-overlay');overlay?.classList.remove('hidden');overlay?.setAttribute('aria-hidden','false');}}
   setFrameLimit(value){this.frameLimit=Math.max(0,Math.min(360,Number(value)||0));this.config.clientSettings={...(this.config.clientSettings||{}),fpsLimit:this.frameLimit};}

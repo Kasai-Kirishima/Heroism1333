@@ -129,7 +129,7 @@ document.getElementById('achievement-overlay').addEventListener('click',event=>{
 window.addEventListener('keydown',event=>{const overlay=document.getElementById('achievement-overlay');if(event.code==='Escape'&&overlay&&!overlay.classList.contains('hidden')){overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true');event.preventDefault();event.stopImmediatePropagation();}});
 
 function readClientSettings(){
-  return {graphicsQuality:document.getElementById('graphics-quality').value,shadows:document.getElementById('graphics-shadows').checked,fpsLimit:Number(document.getElementById('fps-limit').value)||0,uiScale:Number(document.getElementById('ui-scale').value),uiVolume:Number(document.getElementById('ui-volume').value)};
+  return {graphicsQuality:document.getElementById('graphics-quality').value,shadows:document.getElementById('graphics-shadows').checked,fpsLimit:Number(document.getElementById('fps-limit').value)||0,uiScale:Number(document.getElementById('ui-scale').value),uiVolume:Number(document.getElementById('ui-volume').value),cameraLayout:document.getElementById('camera-layout').value};
 }
 function applyClientSettings(settings){
   document.documentElement.style.setProperty('--ui-scale',String((settings.uiScale||100)/100));
@@ -138,7 +138,7 @@ function applyClientSettings(settings){
 }
 try{
   const saved=JSON.parse(localStorage.getItem('heroism1333-settings')||'null');
-  if(saved){document.getElementById('graphics-quality').value=saved.graphicsQuality||'medium';document.getElementById('graphics-shadows').checked=saved.shadows!==false;document.getElementById('ui-scale').value=saved.uiScale||100;document.getElementById('ui-volume').value=saved.uiVolume??70;document.getElementById('fps-limit').value=String(saved.fpsLimit??0);applyClientSettings(saved);}
+  if(saved){document.getElementById('graphics-quality').value=saved.graphicsQuality||'medium';document.getElementById('graphics-shadows').checked=saved.shadows!==false;document.getElementById('ui-scale').value=saved.uiScale||100;document.getElementById('ui-volume').value=saved.uiVolume??70;document.getElementById('fps-limit').value=String(saved.fpsLimit??0);document.getElementById('camera-layout').value=saved.cameraLayout||'wasd';applyClientSettings(saved);}
 }catch{}
 document.getElementById('save-game-options').addEventListener('click',()=>{
   const settings=readClientSettings();try{localStorage.setItem('heroism1333-settings',JSON.stringify(settings));}catch{}

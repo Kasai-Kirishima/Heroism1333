@@ -1,10 +1,10 @@
 /** Difficulty curves are deliberately modest: AI should become more competent,
  * not receive impossible free damage or resources. Values are prototype tuning. */
 export const AI_DIFFICULTIES = {
-  easy:   { label: 'Лёгкая',   income: 1.02, unitCap: 52, waveSeconds: 220, attackRange: 10, damage: 0.92, recruitFactor: 1.08 },
-  normal: { label: 'Средняя',  income: 1.22, unitCap: 76, waveSeconds: 165, attackRange: 11, damage: 1.00, recruitFactor: 0.96 },
-  hard:   { label: 'Сложная',  income: 1.42, unitCap: 100, waveSeconds: 135, attackRange: 12, damage: 1.05, recruitFactor: 0.84 },
-  expert: { label: 'Эксперт',  income: 1.62, unitCap: 132, waveSeconds: 110, attackRange: 14, damage: 1.10, recruitFactor: 0.72 }
+  easy:   { label: 'Лёгкая',   income: 0.98, unitCap: 44, waveSeconds: 245, attackRange: 9, damage: 0.88, recruitFactor: 1.18 },
+  normal: { label: 'Средняя',  income: 1.08, unitCap: 62, waveSeconds: 195, attackRange: 10, damage: 0.96, recruitFactor: 1.08 },
+  hard:   { label: 'Сложная',  income: 1.25, unitCap: 84, waveSeconds: 165, attackRange: 11, damage: 1.00, recruitFactor: 0.98 },
+  expert: { label: 'Эксперт',  income: 1.45, unitCap: 112, waveSeconds: 140, attackRange: 12, damage: 1.04, recruitFactor: 0.88 }
 };
 
 export function getAIDifficulty(key) {

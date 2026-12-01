@@ -130,7 +130,7 @@
             <label>КАЧЕСТВО ГРАФИКИ<select id="graphics-quality"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
             <label class="random-opponents-toggle"><input id="graphics-shadows" type="checkbox" checked> Динамические тени</label>
             <label>ОГРАНИЧЕНИЕ FPS<select id="fps-limit"><option value="0" selected>Без ограничения</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option><option value="144">144 FPS</option><option value="165">165 FPS</option><option value="240">240 FPS</option></select></label>
-            <label>МАСШТАБ ИНТЕРФЕЙСА <span id="ui-scale-value">100%</span><input id="ui-scale" type="range" min="85" max="120" value="100"></label>
+            <label>МАСШТАБ ИНТЕРФЕЙСА <span id="ui-scale-value">100%</span><input id="ui-scale" type="range" min="85" max="120" value="100"></label><label>РАСКЛАДКА КАМЕРЫ<select id="camera-layout"><option value="wasd">WASD + стрелки</option><option value="arrows">Только стрелки</option><option value="esdf">ESDF + стрелки</option></select></label>
             <label>ГРОМКОСТЬ ИНТЕРФЕЙСА <span id="ui-volume-value">70%</span><input id="ui-volume" type="range" min="0" max="100" value="70"></label>
           </div>
           <div class="start-actions"><button id="save-game-options" class="start-play">Сохранить</button></div>
@@ -207,13 +207,13 @@
       <div class="map-vignette"></div>
       <div class="location-ribbon"><span class="ribbon-kicker">ЗЕМЛИ КОРОНЫ</span><strong>Долина Серых Холмов</strong><span class="ribbon-line"></span><span class="ribbon-coords" id="world-clock">ДЕНЬ 1 · 06:00</span></div>
       <aside id="observer-panel" class="observer-panel hidden" aria-label="Наблюдение за ИИ">
-        <div class="observer-panel-head"><div><span class="observer-kicker">РЕЖИМ НАБЛЮДАТЕЛЯ</span><strong>Мониторинг цивилизаций</strong></div><span class="observer-live-dot"></span></div>
+        <div class="observer-panel-head"><div><span class="observer-kicker">РЕЖИМ НАБЛЮДАТЕЛЯ</span><strong>Мониторинг цивилизаций</strong></div><span class="observer-live-dot"></span></div><div class="observer-playback"><button type="button" id="observer-pause" aria-pressed="false">Ⅱ Пауза</button><button type="button" id="observer-step" title="Продвинуть симуляцию на один игровой шаг">Шаг ▷</button><span id="observer-pause-state">Симуляция идёт</span></div>
         <div class="observer-summary" id="observer-summary">Подготовка мира…</div>
         <div id="observer-compact-list" class="observer-compact-list" aria-label="Активные цивилизации"></div>
         <div id="observer-selected-detail" class="observer-selected-detail">Выбери цивилизацию выше, чтобы посмотреть её показатели и переместить камеру.</div>
         <button class="observer-open-button" id="observer-dashboard-open">Открыть панель ИИ · список, фильтры и порядок ↗</button>
       </aside>
-      <div class="stage-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Камера</span><span><kbd>Колесо</kbd> Масштаб</span><span><kbd>ПКМ</kbd> Приказ</span><span><kbd>F</kbd> Атака-марш</span></div>
+      
       <nav id="mobile-control-dock" class="mobile-control-dock" aria-label="Сенсорное управление">
         <button type="button" data-touch-mode="select" class="active"><b>▣</b><span>Выбор</span></button>
         <button type="button" data-touch-mode="move"><b>➤</b><span>Двигать</span></button>

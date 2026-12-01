@@ -368,10 +368,11 @@ export class InputController {
 
   handleCamera(dt) {
     let right = 0, forward = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+    const layout=document.getElementById('camera-layout')?.value||'wasd';
+    if (this.keys.has('ArrowUp') || (layout==='wasd'&&this.keys.has('KeyW')) || (layout==='esdf'&&this.keys.has('KeyE'))) forward += 1;
+    if (this.keys.has('ArrowDown') || (layout==='wasd'&&this.keys.has('KeyS')) || (layout==='esdf'&&this.keys.has('KeyD'))) forward -= 1;
+    if (this.keys.has('ArrowRight') || (layout==='wasd'&&this.keys.has('KeyD')) || (layout==='esdf'&&this.keys.has('KeyF'))) right += 1;
+    if (this.keys.has('ArrowLeft') || (layout==='wasd'&&this.keys.has('KeyA')) || (layout==='esdf'&&this.keys.has('KeyS'))) right -= 1;
     if (right || forward) {
       const length = Math.hypot(right, forward) || 1;
       this.game.panCamera(right / length, forward / length, dt);

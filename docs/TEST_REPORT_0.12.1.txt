@@ -1,0 +1,13 @@
+Heroizm 1333 v0.12.1 — automated verification
+
+Node test suite: 110 passed, 0 failed.
+JavaScript syntax checks: all src/*.js modules passed node --check.
+
+New regression coverage:
+- Observer pause/resume controls do not open the general pause overlay.
+- Observer single-step advances the simulation only while paused.
+- AI opponents receive deterministic display names.
+- Camera keyboard layout supports WASD, arrows and ESDF.
+- Persistent shortcut strip is hidden while the in-game help remains available.
+
+Note: automated tests validate logic and markup. A full GPU/WebGL browser session is not claimed as tested in this environment.

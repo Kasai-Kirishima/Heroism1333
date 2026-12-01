@@ -249,6 +249,8 @@ export class HUD {
     document.getElementById('build-mode-toggle')?.classList.toggle('hidden', observer);
     this.observerPanel = document.getElementById('observer-panel');
     this.observerPanel?.classList.toggle('hidden', !observer);
+    document.getElementById('observer-pause')?.addEventListener('click',()=>{game.paused=!game.paused;this.updateObserverPlayback();game.hud.toast(game.paused?'Наблюдение остановлено.':'Наблюдение продолжается.');});
+    document.getElementById('observer-step')?.addEventListener('click',()=>{if(!game.paused)return;game.stepSimulation(.25);this.updateObserverDashboard();this.updateObserverPlayback();});
     this.observerPanel?.addEventListener('click', event => {
       const row = event.target.closest('[data-observer-focus]');
       if (!row) return;
@@ -267,6 +269,8 @@ export class HUD {
     this.updateAchievementBadge(game.achievements);
   }
 
+  updateObserverPlayback(){const paused=!!this.game.paused;const button=document.getElementById('observer-pause');if(button){button.textContent=paused?'▶ Продолжить':'Ⅱ Пауза';button.setAttribute('aria-pressed',String(paused));}const state=document.getElementById('observer-pause-state');if(state)state.textContent=paused?'Симуляция остановлена':'Симуляция идёт';}
+
   toggleObserverDashboard(open) {
     this.observerDashboard?.classList.toggle('hidden', !open);
     this.observerDashboard?.setAttribute('aria-hidden', String(!open));
@@ -275,6 +279,7 @@ export class HUD {
 
   updateObserverDashboard() {
     if (!this.game.config.observerMode || !this.observerPanel) return;
+    this.updateObserverPlayback();
     const activeIds = this.game.world.opponentFactions.filter(id => this.game.world.buildings.some(b => b.type === 'town' && b.factionId === id && b.hp > 0));
     const allUnits = this.game.world.units.filter(unit => unit.alive);
     const allBuildings = this.game.world.buildings.filter(building => building.hp > 0);
@@ -306,7 +311,7 @@ export class HUD {
     if(compactList) compactList.innerHTML = rows.map((row,index)=>{
       const key=row.bot?.factionKey||baseFactionKey(row.factionId);
       const color=`#${(Number(row.bot?.color??0x778899)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
-      const name=row.bot?.randomFaction?`Случайная · ${factionLabel(key)}`:factionLabel(key);
+      const name=`${row.bot?.botName||'Правитель'} · ${row.bot?.randomFaction?'Случайная · ':''}${factionLabel(key)}`;
       return `<button type="button" class="observer-compact-row ${row.factionId===selectedId?'selected':''}" data-observer-focus="${esc(row.factionId)}"><i style="--faction-color:${color}"></i><span class="observer-compact-name"><strong>${esc(name)}</strong><small>${({expansion:'Развитие',economy:'Экономика',military:'Армия',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[row.strategy]||'Баланс'}</small></span><b>${fmt(row.score)}</b></button>`;
     }).join('') || '<div class="observer-empty">Нет активных цивилизаций.</div>';
     if (!list) {
@@ -318,7 +323,7 @@ export class HUD {
       const color=`#${(Number(row.bot?.color??0x778899)>>>0).toString(16).padStart(6,'0').slice(-6)}`;
       const difficulty=({easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'})[row.bot?.difficulty]||'Средняя';
       const key=row.bot?.factionKey||baseFactionKey(row.factionId),flag=FLAG_ASSETS[key]||'';
-      const label=row.bot?.randomFaction?`Случайная фракция · ${factionLabel(key)}`:factionLabel(key),strategyLabel=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[row.strategy]||'Сбалансированная';
+      const label=`${row.bot?.botName||'Правитель'} · ${row.bot?.randomFaction?'Случайная фракция · ':''}${factionLabel(key)}`,strategyLabel=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[row.strategy]||'Сбалансированная';
       return `<button type="button" class="observer-rank-row" data-observer-focus="${esc(row.factionId)}"><span class="observer-rank-number">${index+1}</span><span class="observer-rank-color" style="background:${color}"></span>${flag?`<img src="${flag}" alt="" loading="lazy">`:''}<span class="observer-rank-name"><strong>${esc(label)}</strong><small>${difficulty} · ${strategyLabel}</small></span><span class="observer-rank-power"><b>${fmt(row.score)}</b><small>очков</small></span><span class="observer-rank-power"><b>${row.combat}</b><small>войск · ${row.ships} суд.</small></span><span class="observer-rank-power"><b>${row.buildings}</b><small>зданий</small></span></button>`;
     }).join('') || '<div class="observer-empty">Нет активных фракций, подходящих под фильтр.</div>';
     const detail=document.getElementById('observer-dashboard-summary');
@@ -329,7 +334,7 @@ export class HUD {
     const selectedScore=this.game.scores.get(selectedId)?.total||0;
     const selectedAI=this.game.world.aiByFaction.get(selectedId);
     const selectedStrategy=({expansion:'Экспансия',economy:'Экономика',military:'Военная',defense:'Оборона',diplomacy:'Дипломатия',naval:'Морская'})[selectedAI?.strategy]||'Развитие';
-    const selectedName=factionLabel(selectedBot?.factionKey||baseFactionKey(selectedId||''));
+    const selectedName=`${selectedBot?.botName||'Правитель'} · ${factionLabel(selectedBot?.factionKey||baseFactionKey(selectedId||''))}`;
     const detailHtml=selectedId?`<div class="observer-detail-head"><span class="observer-detail-flag"><img src="${FLAG_ASSETS[selectedBot?.factionKey]||''}" alt=""></span><div><small>ВЫБРАННАЯ ЦИВИЛИЗАЦИЯ</small><strong>${esc(selectedName)}</strong><span>${selectedBot?.difficulty==='expert'?'Эксперт':selectedBot?.difficulty==='hard'?'Сложная':selectedBot?.difficulty==='easy'?'Лёгкая':'Средняя'} · ${selectedStrategy}</span></div></div><div class="observer-detail-stats"><div><b>${fmt(selectedScore)}</b><small>очков</small></div><div><b>${selectedUnits.length}</b><small>юнитов</small></div><div><b>${selectedBuildings.length}</b><small>построек</small></div></div><p>${esc(selectedAI?.personality?.label||selectedAI?.personality?.name||'Самостоятельная стратегия')}. Камера закреплена за столицей этой фракции.</p><button type="button" class="observer-focus-button" data-observer-focus="${esc(selectedId)}">⌖ Следить за столицей</button>`:'<div class="observer-detail-empty">Нет действующих цивилизаций для просмотра.</div>';
     const card=document.getElementById('observer-detail-card');if(card)card.innerHTML=detailHtml;
     const compact=document.getElementById('observer-selected-detail');if(compact)compact.textContent=selectedId?`Сейчас выбрана: ${selectedName} · ${selectedStrategy} · ${fmt(selectedScore)} очков`:'Активных фракций пока нет.';

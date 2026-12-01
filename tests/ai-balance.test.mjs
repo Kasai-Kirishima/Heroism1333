@@ -135,3 +135,14 @@ test('content catalogue retains all design-bible factions and buildings', () => 
     assert.ok(building.cost && typeof building.cost === 'object', `${id} needs a cost table`);
   }
 });
+
+test('AI tuning is less overwhelming while preserving clear difficulty progression', () => {
+  const easy = getAIDifficulty('easy');
+  const normal = getAIDifficulty('normal');
+  const hard = getAIDifficulty('hard');
+  const expert = getAIDifficulty('expert');
+  assert.ok(normal.income < 1.22 && normal.unitCap < 76 && normal.waveSeconds > 165);
+  assert.ok(normal.recruitFactor > .96 && normal.attackRange < 11);
+  assert.ok(easy.unitCap < normal.unitCap && normal.unitCap < hard.unitCap && hard.unitCap < expert.unitCap);
+  assert.ok(easy.waveSeconds > normal.waveSeconds && normal.waveSeconds > hard.waveSeconds && hard.waveSeconds > expert.waveSeconds);
+});
