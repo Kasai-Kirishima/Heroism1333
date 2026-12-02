@@ -8,7 +8,7 @@ import { HUD } from '../ui/hud.js';
 import { FogOfWar } from './fog.js';
 import { Environment } from './environment.js';
 import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock } from './ai-balance.js';
-import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget, chooseAdaptiveStrategy, getStrategyTraits, getAISpecialization, selectMostInjuredAlly } from './ai-brain.js';
+import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, scoreStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget, chooseAdaptiveStrategy, getStrategyTraits, getAISpecialization, selectMostInjuredAlly, estimateArmyStrength } from './ai-brain.js';
 import { AchievementTracker } from './achievements.js';
 import { nextTimeSpeed, normalizeTimeSpeed } from './time-control.js';
 import { createScoreLedger, recordScoreEvent, rankScoreLedger } from './score-system.js';
@@ -1243,20 +1243,40 @@ export class Game {
           ai.upgradeTimer = 52;
         }
 
-        // Threat response: nearest reserve troops intercept raiders before the capital is surrounded.
-        const hostileNearHome = allUnits.filter(unit => unit.alive && unit.type !== 'worker'
-          && this.isHostile({ faction: 'enemy', factionId }, unit)
-          && Math.hypot(unit.x - town.x, unit.z - town.z) < 105);
-        if (hostileNearHome.length) {
+        // Threat response: select the nearest hostile contact in one pass, then send
+        // only the closest defenders needed to handle the raid. The rest keep their orders.
+        let hostileNearHomeCount = 0;
+        let nearestThreat = null;
+        let nearestThreatDistanceSq = Infinity;
+        for (const unit of hostileUnits) {
+          const dx = unit.x - town.x, dz = unit.z - town.z;
+          const distanceSq = dx * dx + dz * dz;
+          if (distanceSq > 11025) continue;
+          hostileNearHomeCount++;
+          if (distanceSq < nearestThreatDistanceSq) {
+            nearestThreatDistanceSq = distanceSq;
+            nearestThreat = unit;
+          }
+        }
+        if (nearestThreat) {
           ai.phase = 'defend';
           ai.lastThreatAt = this.elapsed;
-          const nearestThreat = hostileNearHome.sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))[0];
-          const responders = [...ownCombat].sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z))
-            .slice(0, Math.min(ownCombat.length, Math.max(4, Math.ceil(hostileNearHome.length * 1.35))));
-          for (const unit of responders) {
-            if (unit.order?.type === 'attack' && this.entityAlive(unit.order.target) && this.isHostile(unit, unit.order.target)) continue;
-            unit.aiRole = 'guard';
-            unit.order = { type: 'attack', target: nearestThreat, resumeOrder: { type: 'idle' } };
+          const responseCount = Math.min(ownCombat.length, Math.max(3, Math.ceil(hostileNearHomeCount * 1.2)));
+          const selectedResponders = new Set();
+          for (let i = 0; i < responseCount; i++) {
+            let nearest = null;
+            let nearestDistanceSq = Infinity;
+            for (const candidate of ownCombat) {
+              if (selectedResponders.has(candidate)) continue;
+              const dx = candidate.x - town.x, dz = candidate.z - town.z;
+              const distanceSq = dx * dx + dz * dz;
+              if (distanceSq < nearestDistanceSq) { nearestDistanceSq = distanceSq; nearest = candidate; }
+            }
+            if (!nearest) break;
+            selectedResponders.add(nearest);
+            if (nearest.order?.type === 'attack' && this.entityAlive(nearest.order.target) && this.isHostile(nearest, nearest.order.target)) continue;
+            nearest.aiRole = 'guard';
+            nearest.order = { type: 'attack', target: nearestThreat, resumeOrder: { type: 'idle' } };
           }
         } else if (ai.phase === 'defend' && this.elapsed - (ai.lastThreatAt || 0) > 8) {
           ai.phase = 'muster';
@@ -1270,7 +1290,18 @@ export class Game {
         const previousTargetTownId = ai.targetTownId;
         const hostileTowns = allBuildings.filter(building => building.type === 'town' && building.hp > 0 && this.isHostile({ faction: 'enemy', factionId }, building));
         let targetTown = hostileTowns.find(building => building.id === ai.targetTownId) || null;
-        if (!targetTown) targetTown = chooseStrategicTown(town, factionId, hostileTowns, allBuildings, allUnits, personality);
+        const targetReviewDue = this.elapsed >= (ai.nextTargetReviewAt || 0);
+        if (!targetTown || targetReviewDue) {
+          const bestAlternative = chooseStrategicTown(town, factionId, hostileTowns, allBuildings, allUnits, personality);
+          if (!targetTown) targetTown = bestAlternative;
+          else if (bestAlternative && bestAlternative !== targetTown) {
+            const currentScore = scoreStrategicTown(town, targetTown, allBuildings, allUnits, factionId, personality);
+            const alternativeScore = scoreStrategicTown(town, bestAlternative, allBuildings, allUnits, factionId, personality);
+            // Retarget only for a meaningful tactical improvement to avoid constant flipping.
+            if (alternativeScore + 28 < currentScore) targetTown = bestAlternative;
+          }
+          ai.nextTargetReviewAt = this.elapsed + 24 + (this.world.opponentFactions.indexOf(factionId) % 4) * 5;
+        }
         if (targetTown) {
           ai.targetTownId = targetTown.id;
           ai.targetFactionId = targetTown.factionId;
@@ -1285,11 +1316,41 @@ export class Game {
         }
 
         const reserveCount = Math.min(combat, Math.ceil(combat * personality.reserve));
-        const sortedHome = [...ownCombat].sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z));
+        const sortedHome = ownCombat.slice().sort((a, b) => Math.hypot(a.x-town.x,a.z-town.z)-Math.hypot(b.x-town.x,b.z-town.z));
         const reserveUnits = new Set(sortedHome.slice(0, reserveCount));
+        const expeditionForce = ownCombat.filter(unit => !reserveUnits.has(unit) && unit.type !== 'worker');
         const raiders = ownCombat.filter(unit => unit.aiRole === 'raider' && unit.order?.type === 'attackMove');
         const minForce = ai.difficulty === 'easy' ? 6 : ai.difficulty === 'expert' ? 5 : 7;
         ai.waveTimer -= 1;
+
+        // Compare the expedition against the target's actual nearby garrison and fortifications.
+        // Pressure from another attacking faction creates an opportunity to join the siege.
+        let targetDefenseStrength = 0;
+        let targetUnderPressure = false;
+        const targetHealthRatio = targetTown ? Math.max(0, targetTown.hp / Math.max(1, targetTown.maxHp || targetTown.hp)) : 1;
+        if (targetTown) {
+          const targetGarrison = [];
+          for (const unit of allUnits) {
+            if (!unit.alive || unit.type === 'worker' || unit.factionId !== targetTown.factionId) continue;
+            const dx = unit.x - targetTown.x, dz = unit.z - targetTown.z;
+            if (dx * dx + dz * dz <= 10000) targetGarrison.push(unit);
+          }
+          targetDefenseStrength = estimateArmyStrength(targetGarrison);
+          for (const building of allBuildings) {
+            if (building.factionId !== targetTown.factionId || building.complete === false || building.hp <= 0) continue;
+            const dx = building.x - targetTown.x, dz = building.z - targetTown.z;
+            if (dx * dx + dz * dz > 12100) continue;
+            if (building.type === 'castle') targetDefenseStrength += 54;
+            else if (building.type === 'tower') targetDefenseStrength += 22;
+            else if (building.type === 'gate') targetDefenseStrength += 10;
+            else if (building.type === 'wall') targetDefenseStrength += 6;
+          }
+          for (const unit of hostileUnits) {
+            if (unit.factionId === targetTown.factionId) continue;
+            const dx = unit.x - targetTown.x, dz = unit.z - targetTown.z;
+            if (dx * dx + dz * dz <= 8100) { targetUnderPressure = true; break; }
+          }
+        }
 
         // If a raid has completed or its target was destroyed, pull surviving raiders back to muster.
         const targetStillAlive = targetTown && targetTown.hp > 0;
@@ -1308,11 +1369,15 @@ export class Game {
           targetAvailable: !!targetTown,
           trainingMode: this.config.trainingMode,
           personality,
-          minForce
+          minForce,
+          forceStrength: estimateArmyStrength(expeditionForce),
+          enemyStrength: targetDefenseStrength,
+          enemyUnderPressure: targetUnderPressure,
+          targetHealthRatio
         })) {
-          // Select the expedition force, preserve a local garrison, and give every soldier
-          // the same strategic objective. Individual units acquire nearby targets on the way.
-          const force = ownCombat.filter(unit => !reserveUnits.has(unit) && unit.type !== 'worker');
+          // Preserve a home reserve and commit only when the expedition can reasonably
+          // challenge the destination. Individual units still acquire nearby targets en route.
+          const force = expeditionForce;
           for (const unit of force) {
             unit.aiRole = 'raider';
             unit.order = { type: 'attackMove', x: targetTown.x, z: targetTown.z, target: null, objectiveId: targetTown.id };

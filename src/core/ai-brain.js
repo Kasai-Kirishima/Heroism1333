@@ -120,41 +120,71 @@ const TRAINING_OPTIONS = [
 export function chooseRecruitment({ ownUnits = [], enemyUnits = [], queuedTypes = [], stock = {}, available = {}, factionKey = '' } = {}) {
   const own = countArmyComposition(ownUnits);
   const enemy = countArmyComposition(enemyUnits);
-  if (!own.total && !queuedTypes.length) return TRAINING_OPTIONS.find(option => option.type === 'militia')?.type || 'militia';
+  if (!own.total && !queuedTypes.length) return 'militia';
 
   const enemyCavalry = enemy.share('lightCavalry') + enemy.share('heavyCavalry') + enemy.share('horseArcher');
   const enemyRanged = enemy.share('archer') + enemy.share('crossbowman') + enemy.share('horseArcher');
   const enemyHeavy = enemy.share('heavyInfantry') + enemy.share('shieldbearer');
-  const targetShare = option => {
-    let value = option.share;
-    if (option.group === 'antiCavalry') value += enemyCavalry * .26;
-    if (option.group === 'cavalry' || option.group === 'mobileRanged') value += enemyRanged * .18;
-    if (option.group === 'ranged') value += enemyHeavy * .16;
-    if (option.group === 'tank' && enemyRanged > .28) value += .05;
-    if (option.group === 'siege' && enemyHeavy > .3) value += .05;
-    if (option.group === 'transport' && enemy.total > 8) value += .02;
-    return value;
-  };
   const queuedCounts = Object.create(null);
   for (const type of queuedTypes) queuedCounts[type] = (queuedCounts[type] || 0) + 1;
+  const denominator = Math.max(1, own.total + queuedTypes.length);
+  let bestType = null;
+  let bestScore = -Infinity;
 
-  const candidates = TRAINING_OPTIONS.filter(option => {
-    if (option.requiresArchery && !available.archery) return false;
-    if (option.requiresStable && !available.stable) return false;
-    if (option.requiresSmithy && !available.smithy) return false;
-    if (option.requiresTemple && !available.temple) return false;
-    if (option.requiresInfirmary && !available.infirmary) return false;
-    if (option.requiresWorkshop && !available.workshop) return false;
-    if (option.requiresPort && (!available.port || !available.waterAccess)) return false;
-    if (option.requiresShipyard && (!available.shipyard || !available.waterAccess)) return false;
-    return !!stock && !!UNITS[option.type] && canAffordStock(stock, getFactionAdjustedCost(factionKey, UNITS[option.type].cost || {}, 'unit', option.type));
-  }).map(option => {
-    const current = own.share(option.type) + ((queuedCounts[option.type] || 0) / Math.max(1, own.total + queuedTypes.length));
-    const deficit = targetShare(option) - current;
-    const queuePenalty = (queuedCounts[option.type] || 0) * .11;
-    return { ...option, score: deficit - queuePenalty };
-  }).sort((a, b) => b.score - a.score);
-  return candidates[0]?.type || null;
+  // One pass avoids building, mapping and sorting a candidate array on every AI tick.
+  for (const option of TRAINING_OPTIONS) {
+    if (option.requiresArchery && !available.archery) continue;
+    if (option.requiresStable && !available.stable) continue;
+    if (option.requiresSmithy && !available.smithy) continue;
+    if (option.requiresTemple && !available.temple) continue;
+    if (option.requiresInfirmary && !available.infirmary) continue;
+    if (option.requiresWorkshop && !available.workshop) continue;
+    if (option.requiresPort && (!available.port || !available.waterAccess)) continue;
+    if (option.requiresShipyard && (!available.shipyard || !available.waterAccess)) continue;
+    const unit = UNITS[option.type];
+    if (!unit || !canAffordStock(stock, getFactionAdjustedCost(factionKey, unit.cost || {}, 'unit', option.type))) continue;
+
+    let target = option.share;
+    if (option.group === 'antiCavalry') target += enemyCavalry * .26;
+    if (option.group === 'cavalry' || option.group === 'mobileRanged') target += enemyRanged * .18;
+    if (option.group === 'ranged') target += enemyHeavy * .16;
+    if (option.group === 'tank' && enemyRanged > .28) target += .05;
+    if (option.group === 'siege' && enemyHeavy > .3) target += .05;
+    if (option.group === 'transport' && enemy.total > 8) target += .02;
+
+    const queued = queuedCounts[option.type] || 0;
+    const current = own.share(option.type) + queued / denominator;
+    const score = target - current - queued * .11;
+    if (score > bestScore) { bestScore = score; bestType = option.type; }
+  }
+  return bestType;
+}
+
+/** Relative combat power estimate used before committing an expedition. */
+export function estimateArmyStrength(units = []) {
+  let strength = 0;
+  for (const unit of units) {
+    if (!unit?.alive || unit.type === 'worker') continue;
+    const stats = UNITS[unit.type];
+    if (!stats) continue;
+    const hpMax = Math.max(1, Number(unit.maxHp) || stats.hp || 1);
+    const hp = Math.max(0, Math.min(hpMax, Number(unit.hp ?? hpMax)));
+    if (hp <= 0) continue;
+    const healthFactor = .55 + .45 * (hp / hpMax);
+    const damage = Math.max(0, Number(stats.damage) || 0);
+    const attackRate = Math.max(.5, Number(stats.attackRate) || 1.4);
+    const range = Math.max(0, Number(stats.range) || 0);
+    const durability = Math.sqrt(Math.max(1, Number(stats.hp) || hpMax)) * 1.12;
+    const dps = damage / attackRate;
+    const role = stats.role === 'siege' ? 1.28
+      : stats.role === 'cavalry' ? 1.10
+      : stats.role === 'ranged' ? 1.06
+      : stats.role === 'support' ? .58
+      : stats.role === 'naval' ? .88 : 1;
+    const veterancy = 1 + Math.min(.12, Math.max(0, Number(unit.experience) || 0) * .012);
+    strength += (dps * .72 + durability + Math.min(18, range) * .22) * role * healthFactor * veterancy;
+  }
+  return strength;
 }
 
 
@@ -194,8 +224,13 @@ export function scoreStrategicTown(origin, town, buildings = [], units = [], fac
 }
 
 export function chooseStrategicTown(origin, factionId, towns = [], buildings = [], units = [], personality = 'balanced') {
-  return towns.map(town => ({ town, score: scoreStrategicTown(origin, town, buildings, units, factionId, personality) }))
-    .filter(entry => Number.isFinite(entry.score)).sort((a, b) => a.score - b.score)[0]?.town || null;
+  let bestTown = null;
+  let bestScore = Infinity;
+  for (const town of towns) {
+    const score = scoreStrategicTown(origin, town, buildings, units, factionId, personality);
+    if (score < bestScore) { bestScore = score; bestTown = town; }
+  }
+  return bestTown;
 }
 
 /** Desired worker distribution changes with shortages and available farm capacity. */
@@ -278,11 +313,21 @@ export function chooseAIBuilding({ buildings = [], workers = 0, combat = 0, stoc
   return viable[0]?.type || (town && !completed('camp') && !pending.has('camp') && canAffordStock(stock, BUILDINGS.camp.cost) ? 'camp' : null);
 }
 
-export function shouldLaunchAttack({ combat = 0, reserve = 0, waveTimer = 0, targetAvailable = false, trainingMode = false, personality = 'balanced', minForce = 6 } = {}) {
-  if (trainingMode || !targetAvailable) return false;
+export function shouldLaunchAttack({ combat = 0, reserve = 0, waveTimer = 0, targetAvailable = false, trainingMode = false, personality = 'balanced', minForce = 6, forceStrength = null, enemyStrength = 0, enemyUnderPressure = false, targetHealthRatio = 1 } = {}) {
+  if (trainingMode || !targetAvailable || waveTimer > 0) return false;
   const traits = typeof personality === 'string' ? getAIPersonality(personality) : personality;
   const required = Math.max(minForce + Math.max(0, reserve), Math.ceil(minForce / Math.max(.08, 1 - traits.reserve)));
-  return combat >= required && waveTimer <= 0;
+  if (combat < required) return false;
+  // Do not sacrifice the army into a much stronger garrison; aggression and an active
+  // siege can lower the threshold, while defensive rulers wait for a safer advantage.
+  if (Number.isFinite(forceStrength) && enemyStrength > 0) {
+    const ratios = { aggressor: .80, opportunist: .91, balanced: .97, economist: 1.02, defender: 1.10 };
+    let requiredRatio = ratios[traits.id] ?? .97;
+    if (enemyUnderPressure) requiredRatio *= .82;
+    if (targetHealthRatio < .35) requiredRatio *= .88;
+    if (forceStrength < enemyStrength * requiredRatio) return false;
+  }
+  return true;
 }
 
 /** Recovery hint for AI units that repeatedly fail to make progress toward an order. */

@@ -1,0 +1,18 @@
+Heroizm 1333 v0.12.6 — automated verification
+Date: 2026-12-02
+
+Bug fixed
+- Renamed the second constructor-local speed selector binding from `speedSelect` to `speedOptions` in src/ui/hud.js.
+- This resolves the JavaScript SyntaxError: Identifier 'speedSelect' has already been declared, which prevented HUD module parsing and world creation.
+- Added tests/hud-speed-select-scope.test.mjs as a regression guard.
+
+Automated test suite
+- Command: node --test tests/*.test.mjs
+- Result: 128 passed, 0 failed.
+
+Static checks
+- node --check on every .js and .mjs module in src/ and tests/: passed.
+- ZIP integrity: verified after packaging with unzip -t.
+
+Limitations
+- A full live WebGL match was not manually verified in a browser in this environment.

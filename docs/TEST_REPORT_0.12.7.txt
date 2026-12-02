@@ -1,0 +1,22 @@
+Heroizm 1333 v0.12.7 — automated verification
+Date: 2026-12-02
+
+AI improvements
+- AI estimates expedition power from living unit type, current hit points, damage, attack interval, range, role and experience.
+- Attack decisions consider nearby target garrison and defensive structures (castle, tower, gate and wall).
+- Personality changes the risk threshold; ongoing pressure and a damaged target create opportunities to join or finish a siege.
+- AI reviews its target periodically and only switches when another capital is materially more favourable.
+- Home defence selects a nearest threat in one pass and commits a limited number of closest defenders.
+- Recruitment candidate selection and strategic town selection use single-pass scans without intermediate candidate sorting.
+
+Automated test suite
+- Command: node --test tests/*.test.mjs
+- Result: 135 passed, 0 failed.
+- Includes regression tests for battle strength estimates, attack thresholds, siege opportunities, target review and selector allocation patterns.
+
+Static checks
+- node --check on every .js and .mjs module in src/ and tests/: passed.
+- ZIP integrity: checked after packaging.
+
+Limitations
+- A full live WebGL match was not manually verified in a browser in this environment.

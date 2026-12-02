@@ -268,8 +268,8 @@ export class HUD {
       this.updateObserverDashboard();
     });
     if (rivalsLabel) rivalsLabel.title = game.world.opponentSettings.map(bot => `${factionLabel(bot.factionId)} · ${{easy:'Лёгкая',normal:'Средняя',hard:'Сложная',expert:'Эксперт'}[bot.difficulty] || 'Средняя'}`).join('\n');
-    const speedSelect = document.getElementById('speed-button');
-    speedSelect?.querySelectorAll('option').forEach(option => { option.disabled = !observer && Number(option.value) > 8; });
+    const speedOptions = document.getElementById('speed-button');
+    speedOptions?.querySelectorAll('option').forEach(option => { option.disabled = !observer && Number(option.value) > 8; });
 
     this.renderResources();
     this.renderSelection();
