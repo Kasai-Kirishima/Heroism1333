@@ -28,32 +28,38 @@ export function findPathAStar(start, goal, isWalkable, {
   const maxX = Math.min(Math.floor(half / cellSize), Math.max(sx, gx) + reach);
   const minZ = Math.max(Math.floor(-half / cellSize), Math.min(sz, gz) - reach);
   const maxZ = Math.min(Math.floor(half / cellSize), Math.max(sz, gz) + reach);
-  const key = (x, z) => `${x},${z}`;
+  // Numeric cell IDs avoid allocating/parsing coordinate strings in the hot A* loop.
+  const width = maxX - minX + 1;
+  const key = (x, z) => (z - minZ) * width + (x - minX);
+  const coords = index => ({ x: minX + (index % width), z: minZ + Math.floor(index / width) });
+  const startKey = key(sx, sz);
   const heuristic = (x, z) => { const dx = Math.abs(gx - x), dz = Math.abs(gz - z); return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz); };
   const dirs = [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,Math.SQRT2],[1,-1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2]];
-  const open = new MinHeap(); open.push({ x:sx, z:sz, g:0, f:heuristic(sx,sz) });
-  const best = new Map([[key(sx,sz),0]]), came = new Map(), closed = new Set();
+  const open = new MinHeap(); open.push({ key:startKey, x:sx, z:sz, g:0, f:heuristic(sx,sz) });
+  const best = new Map([[startKey,0]]), came = new Map(), closed = new Set();
   const walk = (x,z) => x < minX || x > maxX || z < minZ || z > maxZ ? false : (x === sx && z === sz) || isWalkable(x * cellSize, z * cellSize);
-  let visited = 0, end = null;
+  let visited = 0, end = -1;
   while (open.size && visited < maxNodes) {
-    const current = open.pop(), currentKey = key(current.x,current.z);
+    const current = open.pop(), currentKey = current.key;
     if (closed.has(currentKey)) continue;
     closed.add(currentKey); visited++;
     if (Math.hypot(current.x-gx,current.z-gz) <= 1) { end = currentKey; break; }
     for (const [dx,dz,cost] of dirs) {
-      const nx=current.x+dx, nz=current.z+dz, nextKey=key(nx,nz);
+      const nx=current.x+dx, nz=current.z+dz;
+      if (nx < minX || nx > maxX || nz < minZ || nz > maxZ) continue;
+      const nextKey=key(nx,nz);
       if (closed.has(nextKey) || !walk(nx,nz)) continue;
       if (dx && dz && (!walk(current.x+dx,current.z) || !walk(current.x,current.z+dz))) continue;
       const ng=current.g+cost;
       if (ng >= (best.get(nextKey) ?? Infinity)) continue;
-      best.set(nextKey,ng); came.set(nextKey,currentKey); open.push({x:nx,z:nz,g:ng,f:ng+heuristic(nx,nz)});
+      best.set(nextKey,ng); came.set(nextKey,currentKey); open.push({key:nextKey,x:nx,z:nz,g:ng,f:ng+heuristic(nx,nz)});
     }
   }
-  if (!end) return [];
+  if (end < 0) return [];
   const cells = []; let cursor = end, guard = 0;
-  while (cursor && guard++ < maxPath * 5) {
-    const [x,z] = cursor.split(',').map(Number); cells.push({x:x*cellSize,z:z*cellSize});
-    if (cursor === key(sx,sz)) break;
+  while (cursor !== undefined && guard++ < maxPath * 5) {
+    const {x,z} = coords(cursor); cells.push({x:x*cellSize,z:z*cellSize});
+    if (cursor === startKey) break;
     cursor = came.get(cursor);
   }
   cells.reverse();

@@ -8,7 +8,7 @@ import { HUD } from '../ui/hud.js';
 import { FogOfWar } from './fog.js';
 import { Environment } from './environment.js';
 import { areFactionsHostile, canAffordStock, getAIDifficulty, spendStock } from './ai-balance.js';
-import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget, chooseAdaptiveStrategy, getStrategyTraits, getAISpecialization } from './ai-brain.js';
+import { chooseAIBuilding, chooseRecruitment, chooseStrategicTown, getWorkerTargets, shouldLaunchAttack, isMovementOrder, scoreCombatTarget, chooseAdaptiveStrategy, getStrategyTraits, getAISpecialization, selectMostInjuredAlly } from './ai-brain.js';
 import { AchievementTracker } from './achievements.js';
 import { nextTimeSpeed, normalizeTimeSpeed } from './time-control.js';
 import { createScoreLedger, recordScoreEvent, rankScoreLedger } from './score-system.js';
@@ -217,8 +217,16 @@ export class Game {
       const order = u.order || { type: 'idle' };
       let target = null, moving = false, working = false;
       if (['medic','monk'].includes(u.type) && ['idle','heal'].includes(order.type)) {
-        const ally = this.world.units.filter(other => other !== u && other.alive && other.factionId === u.factionId && other.hp < other.maxHp * .94)
-          .sort((a,b) => (a.hp/a.maxHp)-(b.hp/b.maxHp) || Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];
+        // Re-scan for a patient periodically, not once per simulation frame for every healer.
+        // Keep a valid target between scans; this removes repeated O(healers × army) sorting.
+        let ally = u._healTarget;
+        const targetValid = ally && ally.alive && ally.factionId === u.factionId
+          && ally.hp < ally.maxHp * .94;
+        if (!targetValid || this.elapsed >= (u._healRescanAt || 0)) {
+          ally = selectMostInjuredAlly(u, units);
+          u._healTarget = ally || null;
+          u._healRescanAt = this.elapsed + .85 + ((u.id * .13) % .55);
+        }
         if (ally) {
           const distance = Math.hypot(ally.x-u.x,ally.z-u.z);
           if (distance > 5.5) { const bx=u.x,bz=u.z; this.moveTowards(u,ally.x,ally.z,dt,4.5); moving=Math.hypot(u.x-bx,u.z-bz)>.001; }
@@ -390,20 +398,38 @@ export class Game {
   canOccupyUnitPosition(unit, x, z) {
     if (!this.terrain.isWalkable(x, z) && !this.isBridgeAt(x,z)) return false;
     const unitRadius = unit.radius ?? .72;
-    // Buildings are solid obstacles for every unit, including friendly units.
-    for (const building of this.nearbyBuildings(x, z, unitRadius + 42)) {
-      if (building.type === 'bridge' || building.type === 'gate') continue;
-      const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
-      const dx = x - building.x, dz = z - building.z;
-      if (dx * dx + dz * dz < minDistance * minDistance) return false;
+    // Hot movement path: inspect only overlapping spatial buckets and stop at the
+    // first collision. Avoid temporary neighbourhood result arrays.
+    const buildingCell = this.buildingSpatialCell;
+    const bgx = Math.floor(x / buildingCell), bgz = Math.floor(z / buildingCell);
+    const buildingSpan = Math.ceil((unitRadius + 42) / buildingCell) + 1;
+    for (let dz = -buildingSpan; dz <= buildingSpan; dz++) {
+      for (let dx = -buildingSpan; dx <= buildingSpan; dx++) {
+        const bucket = this.buildingSpatialGrid.get(`${bgx + dx},${bgz + dz}`);
+        if (!bucket) continue;
+        for (const building of bucket) {
+          if (building.type === 'bridge' || building.type === 'gate') continue;
+          const minDistance = (building.radius ?? 2.2) * .9 + unitRadius + .2;
+          const ox = x - building.x, oz = z - building.z;
+          if (ox * ox + oz * oz < minDistance * minDistance) return false;
+        }
+      }
     }
-    // Dynamic unit spacing is deliberately softer than building collision:
-    // large formations must be able to flow through gaps without locking into a crowd.
-    for (const other of this.nearbyUnits(x, z, unitRadius + 1.3)) {
-      if (other === unit || !other.alive) continue;
-      const minDistance = Math.max(.56, unitRadius + (other.radius ?? .72) - .38);
-      const dx = x - other.x, dz = z - other.z;
-      if (dx * dx + dz * dz < minDistance * minDistance) return false;
+    // Dynamic unit spacing remains softer than building collision so formations flow.
+    const unitCell = this.unitSpatialCell;
+    const ugx = Math.floor(x / unitCell), ugz = Math.floor(z / unitCell);
+    const unitSpan = Math.ceil((unitRadius + 1.3) / unitCell) + 1;
+    for (let dz = -unitSpan; dz <= unitSpan; dz++) {
+      for (let dx = -unitSpan; dx <= unitSpan; dx++) {
+        const bucket = this.unitSpatialGrid.get(`${ugx + dx},${ugz + dz}`);
+        if (!bucket) continue;
+        for (const other of bucket) {
+          if (other === unit || !other.alive) continue;
+          const minDistance = Math.max(.56, unitRadius + (other.radius ?? .72) - .38);
+          const ox = x - other.x, oz = z - other.z;
+          if (ox * ox + oz * oz < minDistance * minDistance) return false;
+        }
+      }
     }
     return true;
   }
@@ -798,16 +824,42 @@ export class Game {
   }
 
   findHostileFor(unit, radius, includeBuildings = false) {
-    const candidates = this.nearbyUnits(unit.x, unit.z, radius).filter(x => this.isHostile(unit, x) && x.alive);
-    if (includeBuildings) candidates.push(...this.nearbyBuildings(unit.x, unit.z, radius).filter(x => this.isHostile(unit, x) && x.hp > 0));
-    const inRange = candidates.map(entity => ({
-      e: entity,
-      d: Math.hypot(entity.x - unit.x, entity.z - unit.z),
-      score: scoreCombatTarget(unit, entity, Math.hypot(entity.x - unit.x, entity.z - unit.z), this.world.buildings.includes(entity))
-    }))
-      .filter(entry => entry.d <= radius)
-      .sort((a, b) => a.score - b.score);
-    return inRange[0]?.e || null;
+    // Visit nearby spatial buckets directly. The previous filter→map→sort chain
+    // allocated several arrays for every unit think, even when no enemy was present.
+    const radiusSq = radius * radius;
+    const unitCell = this.unitSpatialCell;
+    const ux = Math.floor(unit.x / unitCell), uz = Math.floor(unit.z / unitCell);
+    const unitSpan = Math.ceil(radius / unitCell) + 1;
+    let best = null, bestScore = Infinity;
+    const consider = (candidate, isBuilding = false) => {
+      if (!candidate || candidate === unit) return;
+      if (isBuilding ? !(candidate.hp > 0) : !candidate.alive) return;
+      if (!this.isHostile(unit, candidate)) return;
+      const dx = candidate.x - unit.x, dz = candidate.z - unit.z;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq > radiusSq) return;
+      const distance = Math.sqrt(distanceSq);
+      const score = scoreCombatTarget(unit, candidate, distance, isBuilding);
+      if (score < bestScore) { bestScore = score; best = candidate; }
+    };
+    for (let dz = -unitSpan; dz <= unitSpan; dz++) {
+      for (let dx = -unitSpan; dx <= unitSpan; dx++) {
+        const bucket = this.unitSpatialGrid.get(`${ux + dx},${uz + dz}`);
+        if (bucket) for (const candidate of bucket) consider(candidate, false);
+      }
+    }
+    if (includeBuildings) {
+      const cell = this.buildingSpatialCell;
+      const bx = Math.floor(unit.x / cell), bz = Math.floor(unit.z / cell);
+      const span = Math.ceil(radius / cell) + 1;
+      for (let dz = -span; dz <= span; dz++) {
+        for (let dx = -span; dx <= span; dx++) {
+          const bucket = this.buildingSpatialGrid.get(`${bx + dx},${bz + dz}`);
+          if (bucket) for (const candidate of bucket) consider(candidate, true);
+        }
+      }
+    }
+    return best;
   }
 
   playerAutoDefend(u) {
@@ -998,6 +1050,10 @@ export class Game {
         const ownCombat = ownUnits.filter(unit => unit.type !== 'worker');
         const town = ownBuildings.find(building => building.type === 'town' && building.hp > 0);
         if (!town) { ai.phase = 'eliminated'; continue; }
+        // Build the hostile combat roster once per faction tick and reuse it for
+        // threat pressure and counter-unit recruitment instead of scanning all units twice.
+        const hostileUnits = allUnits.filter(unit => unit.alive && unit.type !== 'worker'
+          && unit.factionId !== factionId && this.isHostile({ faction: 'enemy', factionId }, unit));
         if (!town.specialization || town.specialization === 'balanced') {
           town.specialization = getAISpecialization(basePersonality.id);
         }
@@ -1014,8 +1070,11 @@ export class Game {
         const stock = ai.stock;
         const combat = ownCombat.length;
         const queuedCount = queuedUnits.length;
-        const nearbyThreats = allUnits.filter(unit => unit.alive && unit.factionId !== factionId && unit.type !== 'worker'
-          && this.isHostile({ faction: 'enemy', factionId }, unit) && Math.hypot(unit.x-town.x, unit.z-town.z) < 115).length;
+        let nearbyThreats = 0;
+        for (const unit of hostileUnits) {
+          const dx = unit.x - town.x, dz = unit.z - town.z;
+          if (dx * dx + dz * dz < 13225) nearbyThreats++;
+        }
         const scoreRow = this.scores.get(factionId);
         const currentScore = scoreRow?.total || 0;
         const rivalScores = [...this.scores.entries()].filter(([id])=>id!==factionId).map(([,row])=>row.total||0);
@@ -1064,7 +1123,6 @@ export class Game {
         ai.recruitTimer = (ai.recruitTimer ?? 0) - 1;
         const armyLimit = profile.unitCap;
         if (barracks.length && combat + queuedCount < armyLimit && ai.recruitTimer <= 0) {
-          const hostileUnits = allUnits.filter(unit => unit.alive && unit.type !== 'worker' && this.isHostile({ faction: 'enemy', factionId }, unit));
           const type = chooseRecruitment({
             ownUnits: ownCombat,
             enemyUnits: hostileUnits,

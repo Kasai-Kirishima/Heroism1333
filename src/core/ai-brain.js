@@ -62,6 +62,28 @@ export function getAIPersonality(key, index = 0) {
   return { id, ...AI_PERSONALITIES[id] };
 }
 
+/** Select the most injured living ally without allocating/filtering/sorting arrays. */
+export function selectMostInjuredAlly(healer, units = []) {
+  if (!healer) return null;
+  let best = null;
+  let bestRatio = .94;
+  let bestDistanceSq = Infinity;
+  for (const candidate of units) {
+    if (!candidate || candidate === healer || !candidate.alive || candidate.factionId !== healer.factionId) continue;
+    const maxHp = Math.max(1, Number(candidate.maxHp) || Number(candidate.hp) || 1);
+    const ratio = Math.max(0, Number(candidate.hp) || 0) / maxHp;
+    if (ratio >= .94 || ratio > bestRatio) continue;
+    const dx = candidate.x - healer.x, dz = candidate.z - healer.z;
+    const distanceSq = dx * dx + dz * dz;
+    if (ratio < bestRatio || distanceSq < bestDistanceSq) {
+      best = candidate;
+      bestRatio = ratio;
+      bestDistanceSq = distanceSq;
+    }
+  }
+  return best;
+}
+
 export function countArmyComposition(units = []) {
   const counts = Object.create(null);
   let total = 0;

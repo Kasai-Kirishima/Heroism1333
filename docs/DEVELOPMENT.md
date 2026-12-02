@@ -50,3 +50,8 @@
 ## Скорость времени и кадры
 
 Рендер выполняется через `requestAnimationFrame` и не имеет программного лимитера FPS; фактическая частота кадров зависит от браузера и частоты обновления дисплея. Для устойчивости симуляция ограничивает реальный delta time при резком переключении вкладки и разбивает ускоренные игровые шаги на отрезки не более 1/30 секунды. Это ограничивает величину игрового шага, а не количество кадров рендера. Допустимые скорости хранятся в `core/time-control.js`; пауза остаётся отдельным флагом.
+
+
+## Performance hot paths (0.12.5)
+
+The highest-frequency unit routines must avoid allocating neighbour arrays. `Game.canOccupyUnitPosition()` now scans only nearby spatial-grid buckets and exits on the first collision. `Game.findHostileFor()` scores candidates during one pass rather than building/filtering/sorting temporary arrays. Healers cache an injured ally briefly and select a replacement in one pass. `strategyTick()` reuses the computed hostile combat roster for nearby threat pressure and recruitment. A* uses numeric local cell IDs for its `best`, `came`, and `closed` collections to avoid string key creation/parsing. Preserve these properties when extending unit movement or tactical AI.

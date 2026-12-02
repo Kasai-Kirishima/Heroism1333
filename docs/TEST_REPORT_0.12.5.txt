@@ -1,0 +1,14 @@
+Heroizm 1333 v0.12.5 — automated verification
+Date: 2026-12-02
+
+Automated test suite
+- Command: node --test tests/*.test.mjs
+- Result: 127 passed, 0 failed.
+- New coverage: cached healer-target selection, allocation-free hostile target scan, direct spatial-bucket collision checks, numeric-key A* routing, and reuse of hostile rosters in AI strategic ticks.
+
+Static checks
+- node --check on every .js and .mjs module in src/ and tests/: passed.
+- ZIP integrity: verified after packaging with unzip -t.
+
+Limitations
+- A full live WebGL match was not manually verified in a browser in this environment. The project loads Three.js from an external CDN; visual runtime performance should be measured on the user's target device and browser.
